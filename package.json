@@ -38,10 +38,10 @@
     "prepare": "husky"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.14",
-    "husky": "^9",
-    "turbo": "^2.11.5",
-    "ultracite": "^7"
+    "@biomejs/biome": "2.5.15",
+    "husky": "^9.1.7",
+    "turbo": "^2.11.13",
+    "ultracite": "^7.12.4"
   },
   "overrides": {
     "effect": "3.22.5",

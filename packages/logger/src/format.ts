@@ -42,7 +42,9 @@ function jsonReplacer(_key: string, value: unknown): unknown {
 
 function safeJson(value: unknown): string {
   try {
-    return JSON.stringify(value, jsonReplacer) ?? "null";
+    // The lib typings say string, but undefined, functions and symbols serialize to undefined.
+    const json: string | undefined = JSON.stringify(value, jsonReplacer);
+    return json ?? "null";
   } catch {
     return '"[unserializable]"';
   }
