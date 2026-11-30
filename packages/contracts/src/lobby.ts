@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { IsoDateTime, Uuid } from "./common.ts";
+import { IsoDateTime, PlayerLevel, Uuid } from "./common.ts";
+import { DangerLevel, Rank } from "./rank.ts";
 
 /**
  * Relay contract (apps/relay, KONZEPT_ONLINE.md §2, D-119, P-016).
  *
- * Transport: one WebSocket per game instance to `wss://<relay>/v1` (local `ws://localhost:8790/v1`).
+ * Transport: one WebSocket per game instance to `wss://<relay>/v1` (local `ws://localhost:3103/v1`).
  * - Control messages are JSON **text** frames, discriminated by `type` (schemas below).
  * - Game packets are **binary** frames: a fixed 10-byte little-endian header plus the untouched
  *   Godot packet (see RELAY_FRAME_*). The relay never reads the payload.
@@ -59,6 +60,7 @@ export const ClientPlatform = z.enum([
   "macos",
   "android",
   "ios",
+  "web",
 ]);
 export type ClientPlatform = z.infer<typeof ClientPlatform>;
 
@@ -118,7 +120,11 @@ export const RelayErrorCode = z.enum([
   "invalid_target",
   /** The API could not be asked (guild rooms need it). Quick rooms keep working. */
   "api_unavailable",
-  /** Too many messages or bytes per second; the message was dropped. Repeated: closes (4008). */
+  /**
+   * Too many messages or bytes per second; the message was dropped. Repeated: closes (4008). A
+   * reliable game packet (mode 2) over the limit is never dropped silently: the connection closes
+   * at once with this error and 4008.
+   */
   "rate_limited",
   /** Message larger than `maxFrameBytes`; dropped. */
   "frame_too_large",
@@ -138,7 +144,10 @@ export const RELAY_CLOSE_CODES = {
   banned: 4003,
   versionMismatch: 4006,
   rateLimited: 4008,
-  /** The connection could not keep up with its incoming packets (backpressure). */
+  /**
+   * The connection could not keep up with its incoming packets: its send buffer stayed over the
+   * relay's limit for the grace time (backpressure; unreliable packets are dropped meanwhile).
+   */
   slowConsumer: 4010,
 } as const;
 
@@ -152,6 +161,18 @@ export const RoomPeer = z.object({
   /** From the API; null when the API was not reachable at `hello`. */
   name: z.string().nullable(),
   platform: ClientPlatform,
+  /**
+   * Account level from the API at `hello` (D-188; it does not change while connected); null when
+   * the API was not reachable. Added without a protocol bump; optional for older relays.
+   */
+  level: PlayerLevel.nullable().optional(),
+  /**
+   * Danger level and rank from the API at `hello` (D-194, KF3b; fixed while connected); null when
+   * the API was not reachable. The host computes the group level from these (KONZEPT §3.2).
+   * Added without a protocol bump; optional for older relays.
+   */
+  danger: DangerLevel.nullable().optional(),
+  rank: Rank.nullable().optional(),
 });
 export type RoomPeer = z.infer<typeof RoomPeer>;
 
@@ -257,6 +278,11 @@ export const WelcomeMessage = z.object({
   playerId: Uuid,
   /** From the API; null when the API was not reachable. */
   name: z.string().nullable(),
+  /** Own account level from the API (D-188), like `RoomPeer.level`. Optional for older relays. */
+  level: PlayerLevel.nullable().optional(),
+  /** Own danger level and rank (D-194), like `RoomPeer.danger` / `.rank`. Optional for older relays. */
+  danger: DangerLevel.nullable().optional(),
+  rank: Rank.nullable().optional(),
   protocolVersion: z.number().int(),
   /** Largest accepted WebSocket message (header + payload) in bytes. */
   maxFrameBytes: z.number().int(),
@@ -519,10 +545,23 @@ export const RelayPlayerStatus = z.object({
   playerId: Uuid,
   name: z.string(),
   banned: z.boolean(),
-  /** Current (active) guild of the player, null if none. */
+  /**
+   * @deprecated Oldest active guild of the player (null if none); kept for older relays. Since
+   * D-147 a player can be in several guilds: check `guildIds`.
+   */
   guildId: Uuid.nullable(),
   /** Whether the player is a member of the queried `guildId`; null without the query parameter. */
   guildMember: z.boolean().nullable(),
+  /**
+   * All active guilds of the player (D-147, P-031). The relay admits a player to a guild room when
+   * the room's guild is in this list. Optional: older APIs only send `guildId`.
+   */
+  guildIds: z.array(Uuid).optional(),
+  /** Account level (D-188) for `RoomPeer.level`. Optional: older APIs do not send it. */
+  level: PlayerLevel.optional(),
+  /** Danger level and rank (D-194, KF3b) for `RoomPeer`. Optional: older APIs do not send them. */
+  danger: DangerLevel.optional(),
+  rank: Rank.optional(),
 });
 export type RelayPlayerStatus = z.infer<typeof RelayPlayerStatus>;
 
@@ -560,6 +599,11 @@ export const RelayRoomPlayer = z.object({
   platform: ClientPlatform,
   /** Peer 1. */
   host: z.boolean(),
+  /** Account level at `hello` (D-188); null when the API was not reachable. Optional for older relays. */
+  level: PlayerLevel.nullable().optional(),
+  /** Danger level and rank at `hello` (D-194); null when the API was not reachable. Optional for older relays. */
+  danger: DangerLevel.nullable().optional(),
+  rank: Rank.nullable().optional(),
   /** Seconds since the player created or joined the room. */
   inRoomSeconds: z.number().int().min(0),
 });

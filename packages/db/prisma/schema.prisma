@@ -37,14 +37,42 @@ enum GuildRole {
   @@map("guild_role")
 }
 
-/// Where a player identity comes from (P-014, crossplay accounts). More providers follow CP0/CP1.
+/// Where a player identity comes from (P-014, crossplay accounts; KF5, P-037: `password`,
+/// `email`, `google`, `apple`, `discord`). `steam` covers the Steam ticket and Steam OpenID alike.
 enum IdentityProvider {
   steam
   device
   google_play
   game_center
+  password
+  email
+  google
+  apple
+  discord
 
   @@map("identity_provider")
+}
+
+/// Purpose of a web login request (KF5, P-039): sign in to an account or add a login to one.
+enum WebLoginIntent {
+  sign_in
+  link
+
+  @@map("web_login_intent")
+}
+
+/// State of a web login request (KF5, P-039). `awaiting_confirm` = the browser proved a login and
+/// the player has to type the game's code there; `collected` = the game picked up its session.
+/// `confirm_merge` is unused since the KF5 security fix (merges are confirmed in the same step).
+enum WebLoginStatus {
+  pending
+  confirm_merge
+  awaiting_confirm
+  completed
+  failed
+  collected
+
+  @@map("web_login_status")
 }
 
 /// How an account was deleted (deletion log, P-026).
@@ -56,6 +84,24 @@ enum AccountDeletionChannel {
   @@map("account_deletion_channel")
 }
 
+/// Processing state of a bug report in the admin panel (P-033).
+enum BugReportStatus {
+  new
+  seen
+  done
+  wont_fix
+
+  @@map("bug_report_status")
+}
+
+/// Bug report or idea from the game's feedback tool (17.10.2026); older builds send bugs only.
+enum BugReportKind {
+  bug
+  idea
+
+  @@map("bug_report_kind")
+}
+
 // ---------------------------------------------------------------------------
 // Players and identities
 // ---------------------------------------------------------------------------
@@ -65,18 +111,38 @@ model Player {
   name       String
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  /// The account's character (P-034, D-152): {character, colors}; null = the game's default.
+  appearance Json?
+  /// Account XP (D-188): sum of `xp_entries.xp`, kept in step by POST /me/xp and merges. The level
+  /// is derived from it (`levelForXp` in @soulwick/contracts), never stored.
+  xp         Int      @default(0)
 
-  identities      PlayerIdentity[]
-  bans            Ban[]
-  guildMembership GuildMember?
-  foundedGuilds   Guild[]          @relation("GuildFounder")
-  reportedRuns    Run[]            @relation("RunReporter")
-  runs            RunPlayer[]
-  linkCode        LinkCode?
-  deletionCode    DeletionCode?
-  notes           PlayerNote[]
+  identities       PlayerIdentity[]
+  bans             Ban[]
+  /// Up to MAX_GUILDS_PER_PLAYER active guilds (D-147); the limit is enforced by the API.
+  guildMemberships GuildMember[]
+  foundedGuilds    Guild[]            @relation("GuildFounder")
+  reportedRuns     Run[]              @relation("RunReporter")
+  runs             RunPlayer[]
+  linkCode         LinkCode?
+  deletionCode     DeletionCode?
+  notes            PlayerNote[]
+  /// Bug reports from the game (P-033); deleted with the account (the screenshot may show personal data).
+  bugReports       BugReport[]
+  /// Name changes (P-034): limit for PATCH /me and moderation history.
+  nameChanges      PlayerNameChange[]
   /// Better Auth user that carries the sessions of this player (P-027); created at first login.
-  authUser        User?
+  authUser         User?
+  /// One row per run that brought (or was refused) account XP (D-188); deleted with the account.
+  xpEntries        XpEntry[]
+  /// Cloud worlds (D-188, KF8): at most MAX_CLOUD_WORLDS active, the rest archived; deleted with the account.
+  cloudWorlds      CloudWorld[]
+  /// Talents, equipped spells and seen flags of the account (D-194, KF3b); deleted with the account.
+  accountState     AccountState?
+  /// Web login requests that add a login to this account (KF5); detached when it is deleted.
+  webLoginTargets  WebLoginRequest[]  @relation("WebLoginTarget")
+  /// Web login requests that ended on this account.
+  webLoginResults  WebLoginRequest[]  @relation("WebLoginResult")
 
   @@map("players")
 }
@@ -91,8 +157,12 @@ model PlayerIdentity {
   providerUserId String           @map("provider_user_id")
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   lastUsedAt     DateTime         @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  /// P-037: the Better Auth account row with the secret of this identity (password hash of
+  /// `password`; `google`, `apple`, `discord`). Created, moved and deleted together with it.
+  authAccountId  String?          @unique(map: "player_identities_auth_account_id_unique") @map("auth_account_id") @db.Uuid
 
-  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  player      Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  authAccount Account? @relation(fields: [authAccountId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerUserId], map: "player_identities_provider_user_uq")
   @@index([playerId], map: "player_identities_player_id_idx")
@@ -174,13 +244,15 @@ model User {
   /// When an admin account was disabled (admin panel); `banned` is the switch Better Auth reads.
   disabledAt    DateTime? @map("disabled_at") @db.Timestamptz(6)
 
-  player       Player?      @relation(fields: [playerId], references: [id], onDelete: Cascade)
-  sessions     Session[]
-  accounts     Account[]
-  bansCreated  Ban[]        @relation("BanCreatedBy")
-  bansRevoked  Ban[]        @relation("BanRevokedBy")
-  auditEntries AuditLog[]
-  playerNotes  PlayerNote[]
+  player            Player?            @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  sessions          Session[]
+  accounts          Account[]
+  bansCreated       Ban[]              @relation("BanCreatedBy")
+  bansRevoked       Ban[]              @relation("BanRevokedBy")
+  auditEntries      AuditLog[]
+  playerNotes       PlayerNote[]
+  bugReportsHandled BugReport[]
+  playerRenames     PlayerNameChange[]
 
   @@index([role], map: "auth_users_role_idx")
   @@map("auth_users")
@@ -206,8 +278,11 @@ model Session {
   @@map("auth_sessions")
 }
 
-/// Better Auth account: `provider_id = 'credential'` holds the argon2id hash of an admin password
-/// (Bun.password, same PHC strings as the former admin_users.password_hash).
+/// Better Auth account: `provider_id = 'credential'` holds the argon2id hash of a password
+/// (Bun.password, same PHC strings as the former admin_users.password_hash). Rows of players
+/// belong to exactly one player identity (P-037): `credential` for `password`, `google`, `apple`,
+/// `discord` with `account_id` = the provider's user id. Only Apple keeps a (encrypted) refresh
+/// token, to revoke it when the account is deleted (P-039).
 model Account {
   id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   accountId             String    @map("account_id")
@@ -222,8 +297,12 @@ model Account {
   password              String?
   createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// OAuth client the tokens were issued to (Apple: Services ID on the web, bundle id in the
+  /// iOS app); revoking a token needs the same client (P-039).
+  clientId              String?   @map("client_id")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  identity PlayerIdentity?
 
   @@index([userId], map: "auth_accounts_user_id_idx")
   @@map("auth_accounts")
@@ -296,6 +375,26 @@ model PlayerNote {
   @@map("player_notes")
 }
 
+/// One name change of a player (P-034): counts for the limit of PATCH /me (rows without admin)
+/// and shows the history in the admin panel. Goes with the player; older rows than
+/// NAME_HISTORY_RETENTION_DAYS (TESTWERT 90) are removed by the housekeeping job.
+model PlayerNameChange {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  playerId  String   @map("player_id") @db.Uuid
+  oldName   String   @map("old_name")
+  newName   String   @map("new_name")
+  changedAt DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+  /// Set when an admin or moderator renamed the player; null = the player.
+  adminId   String?  @map("admin_id") @db.Uuid
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  admin  User?  @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([playerId, changedAt], map: "player_name_changes_player_id_changed_at_idx")
+  @@index([changedAt], map: "player_name_changes_changed_at_idx")
+  @@map("player_name_changes")
+}
+
 model AuditLog {
   id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   adminId    String?  @map("admin_id") @db.Uuid
@@ -337,8 +436,8 @@ model Guild {
 
 model GuildMember {
   guildId  String    @map("guild_id") @db.Uuid
-  /// Unique: a player is in at most one guild (D-080).
-  playerId String    @unique(map: "guild_members_player_id_unique") @map("player_id") @db.Uuid
+  /// Several guilds per player since D-147 (the former unique index went with migration multi_guilds).
+  playerId String    @map("player_id") @db.Uuid
   role     GuildRole @default(member)
   joinedAt DateTime  @default(now()) @map("joined_at") @db.Timestamptz(6)
 
@@ -347,6 +446,7 @@ model GuildMember {
 
   @@id([guildId, playerId])
   @@index([guildId], map: "guild_members_guild_id_idx")
+  @@index([playerId], map: "guild_members_player_id_idx")
   @@map("guild_members")
 }
 
@@ -355,7 +455,7 @@ model GuildProgress {
   treasury    Int    @default(0)
   /// Forge upgrade id -> level (D-087).
   forgeLevels Json   @default("{}") @map("forge_levels")
-  /// Optimistic concurrency token for PATCH /guilds/me/progress.
+  /// Optimistic concurrency token for PATCH /guilds/:id/progress (guild run payouts bump it too).
   version     Int    @default(0)
 
   guild Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
@@ -380,6 +480,10 @@ model Run {
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   flagged         Boolean  @default(false)
   flagReason      String?  @map("flag_reason")
+  /// Idempotency key of the host's report (P-032); a retry with the same key returns this run.
+  reportId        String?  @unique(map: "runs_report_id_unique") @map("report_id") @db.Uuid
+  /// Gold this run paid into the guild treasury (guild runs with remaining gold), for replays.
+  guildPayout     Int?     @map("guild_payout")
 
   guild        Guild?      @relation(fields: [guildId], references: [id], onDelete: SetNull)
   reporter     Player?     @relation("RunReporter", fields: [reportedBy], references: [id], onDelete: SetNull)
@@ -403,4 +507,278 @@ model RunPlayer {
   @@id([runId, playerId])
   @@index([playerId], map: "run_players_player_id_idx")
   @@map("run_players")
+}
+
+// ---------------------------------------------------------------------------
+// Bug reports from the game (P-033)
+// ---------------------------------------------------------------------------
+
+/// Bug report sent from the in-game feedback tool: screenshot (bytea, at most 1.5 MiB, type from
+/// the magic bytes), marks and freehand strokes in relative coordinates, note, categories and a
+/// free-form game context. Deleted with the player and automatically after the retention period
+/// (BUG_REPORT_RETENTION_DAYS, TESTWERT 90 days). `platform` and `categories` are plain text,
+/// validated by the contract, so new values need no migration.
+model BugReport {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  playerId    String          @map("player_id") @db.Uuid
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  status      BugReportStatus @default(new)
+  kind        BugReportKind   @default(bug)
+  note        String          @default("")
+  categories  String[]        @default([])
+  /// [{x, y, w, h, note}], relative 0..1.
+  marks       Json            @default("[]")
+  /// [[[x, y], ...], ...], relative 0..1.
+  strokes     Json            @default("[]")
+  context     Json            @default("{}")
+  gameVersion String          @map("game_version")
+  platform    String
+  imageMime   String          @map("image_mime")
+  image       Bytes
+  /// Admin or moderator who last set a status other than `new`; cleared if the account disappears.
+  handledBy   String?         @map("handled_by") @db.Uuid
+  handledAt   DateTime?       @map("handled_at") @db.Timestamptz(6)
+
+  player        Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  handledByUser User?  @relation(fields: [handledBy], references: [id], onDelete: SetNull)
+
+  /// Admin list per status, newest first, and the cleanup by age.
+  @@index([status, createdAt], map: "bug_reports_status_created_at_idx")
+  @@index([createdAt], map: "bug_reports_created_at_idx")
+  @@index([playerId], map: "bug_reports_player_id_idx")
+  @@map("bug_reports")
+}
+
+// ---------------------------------------------------------------------------
+// Account XP (D-188, KF3)
+// ---------------------------------------------------------------------------
+
+/// One run of one player for the account XP (POST /me/xp). The run id comes from the game and
+/// counts once per account (unique with the player); the counts are stored as reported, the XP
+/// as computed by the server (`runXp` in @soulwick/contracts). `record_rooms` and
+/// `first_run_of_day` are what the server granted. Flagged entries keep 0 XP with the reason.
+/// Merging accounts moves the rows (a run id both accounts know stays once); deleting the
+/// account deletes them.
+model XpEntry {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  playerId        String   @map("player_id") @db.Uuid
+  runId           String   @map("run_id") @db.Uuid
+  xp              Int
+  rooms           Int
+  champions       Int
+  bosses          Int
+  deepestRoom     Int      @map("deepest_room")
+  recordRooms     Int      @map("record_rooms")
+  firstRunOfDay   Boolean  @map("first_run_of_day")
+  /// RunEndReason of the contract (`portal`, `wiped`, `abandoned`); plain text like bug report platforms.
+  endReason       String   @map("end_reason")
+  players         Int
+  durationSeconds Int      @map("duration_seconds")
+  gameVersion     String   @map("game_version")
+  /// When the run ended (device clock, future values set to the server time).
+  endedAt         DateTime @map("ended_at") @db.Timestamptz(6)
+  /// UTC day of `ended_at`: one first-run-of-the-day bonus per account and day.
+  day             DateTime @db.Date
+  flagReason      String?  @map("flag_reason")
+  /// Upload time: the daily cap counts the XP credited per UTC day of this column.
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Danger level the run was played at as reported by the game (D-194, KF3b; 0 for older builds).
+  danger          Int      @default(0)
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, runId], map: "xp_entries_player_run_uq")
+  @@index([playerId, createdAt], map: "xp_entries_player_id_created_at_idx")
+  /// The newest runs per account: skill part of the danger level and rank (D-194).
+  @@index([playerId, endedAt(sort: Desc)], map: "xp_entries_player_id_ended_at_idx")
+  @@map("xp_entries")
+}
+
+/// Account state (D-194, KF3b; contract account-state.ts): the build (talents and equipped spells,
+/// last change wins by `changed_at`) and the seen flags (union). One row per account, created by
+/// the first PUT /me/state; no row = empty state.
+model AccountState {
+  playerId  String    @id @map("player_id") @db.Uuid
+  /// Talent id -> level (only levels >= 1).
+  talents   Json      @default("{}")
+  /// Equipped spell ids in slot order.
+  spells    String[]  @default([])
+  /// Device time of the last build change (capped to the server time); null = never.
+  changedAt DateTime? @map("changed_at") @db.Timestamptz(6)
+  /// Seen flags of one-time explanations (village tour, room intros), sorted.
+  seen      String[]  @default([])
+  /// Server time of the last write.
+  updatedAt DateTime  @map("updated_at") @db.Timestamptz(6)
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@map("account_states")
+}
+
+// ---------------------------------------------------------------------------
+// Cloud worlds (D-188, KF8 = CP5, P-038)
+// ---------------------------------------------------------------------------
+
+enum CloudWorldStatus {
+  active
+  archived
+
+  @@map("cloud_world_status")
+}
+
+enum CloudWorldSource {
+  upload
+  restore
+  account_merge
+
+  @@map("cloud_world_source")
+}
+
+enum CloudWorldBackupReason {
+  merge
+  restore
+  account_merge
+
+  @@map("cloud_world_backup_reason")
+}
+
+/// One world of an account in the cloud (contract world.ts). `world_id` comes from the game
+/// (`[world] id`, save format v5) and is unique per account; `data` is the save file as JSON
+/// (untrusted, never read by leaderboards or the guild treasury). `revision` grows with every new
+/// state; the game merges conflicts itself (P-038). The summary columns are what the game reported.
+/// Archived worlds are deleted at `expires_at` (housekeeping); deleting the account deletes all.
+model CloudWorld {
+  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  playerId        String           @map("player_id") @db.Uuid
+  worldId         String           @map("world_id") @db.Uuid
+  revision        Int
+  status          CloudWorldStatus @default(active)
+  source          CloudWorldSource @default(upload)
+  data            Json
+  sizeBytes       Int              @map("size_bytes")
+  formatVersion   Int              @map("format_version")
+  gameVersion     String           @map("game_version")
+  /// ClientPlatform of the contract; plain text like bug report platforms.
+  platform        String
+  name            String
+  deepestRoom     Int              @map("deepest_room")
+  forgeLevel      Int              @map("forge_level")
+  forgeMax        Int              @map("forge_max")
+  playTimeSeconds Int              @map("play_time_seconds")
+  /// `[profile] last_played` (future values capped to the server time on upload).
+  lastPlayedAt    DateTime         @map("last_played_at") @db.Timestamptz(6)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Set by the API with its (injectable) clock on every new revision or status change.
+  updatedAt       DateTime         @default(now()) @map("updated_at") @db.Timestamptz(6)
+  archivedAt      DateTime?        @map("archived_at") @db.Timestamptz(6)
+  /// Only for archived worlds: deleted after this.
+  expiresAt       DateTime?        @map("expires_at") @db.Timestamptz(6)
+
+  player  Player             @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  backups CloudWorldBackup[]
+
+  @@unique([playerId, worldId], map: "cloud_worlds_player_world_uq")
+  @@index([status, expiresAt], map: "cloud_worlds_status_expires_at_idx")
+  @@map("cloud_worlds")
+}
+
+/// A restorable earlier state of a cloud world, kept WORLD_BACKUP_RETENTION_DAYS (`expires_at`):
+/// the losing side of a merge, the state a restore replaced, or the other account's state after
+/// an account merge (`pending_merge` until the game merged it in).
+model CloudWorldBackup {
+  id              String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cloudWorldId    String                 @map("cloud_world_id") @db.Uuid
+  reason          CloudWorldBackupReason
+  /// Server revision of the saved state; null for a discarded local state.
+  fromRevision    Int?                   @map("from_revision")
+  pendingMerge    Boolean                @default(false) @map("pending_merge")
+  data            Json
+  sizeBytes       Int                    @map("size_bytes")
+  formatVersion   Int                    @map("format_version")
+  gameVersion     String                 @map("game_version")
+  platform        String
+  name            String
+  deepestRoom     Int                    @map("deepest_room")
+  forgeLevel      Int                    @map("forge_level")
+  forgeMax        Int                    @map("forge_max")
+  playTimeSeconds Int                    @map("play_time_seconds")
+  lastPlayedAt    DateTime               @map("last_played_at") @db.Timestamptz(6)
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt       DateTime               @map("expires_at") @db.Timestamptz(6)
+
+  world CloudWorld @relation(fields: [cloudWorldId], references: [id], onDelete: Cascade)
+
+  @@index([cloudWorldId, createdAt], map: "cloud_world_backups_world_created_at_idx")
+  @@index([expiresAt], map: "cloud_world_backups_expires_at_idx")
+  @@map("cloud_world_backups")
+}
+
+// ---------------------------------------------------------------------------
+// Player logins on the web (KF5, P-036, P-039)
+// ---------------------------------------------------------------------------
+
+/// A web login started by the game (or the website's server): the game opens
+/// `<WEB_URL>/login/<code>`, the player proves a login in the browser (OAuth, Steam OpenID, magic
+/// link), the game collects the session with the poll secret. Only HMACs of code and secrets are
+/// stored. Lives WEB_LOGIN_TTL_SECONDS (TESTWERT); expired rows go in the housekeeping.
+model WebLoginRequest {
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  codeHash          String            @unique(map: "web_login_requests_code_hash_unique") @map("code_hash")
+  pollSecretHash    String            @map("poll_secret_hash")
+  /// HMAC of the browser secret (`#k=` in the URL the game opens); claimed once for a token.
+  browserSecretHash String?           @map("browser_secret_hash")
+  /// When `k` was traded for the browser token (then `k` is worthless).
+  browserClaimedAt  DateTime?         @map("browser_claimed_at") @db.Timestamptz(6)
+  /// HMAC of the browser token the website uses for this request (claim, OAuth start, magic link).
+  browserTokenHash  String?           @map("browser_token_hash")
+  /// HMAC of the code the game shows and the player types to confirm.
+  userCodeHash      String?           @map("user_code_hash")
+  /// Wrong typed codes; at WEB_LOGIN_CONFIRM_MAX_ATTEMPTS the request fails.
+  confirmAttempts   Int               @default(0) @map("confirm_attempts")
+  intent            WebLoginIntent
+  /// `link`: the account that gets the new login; null after that account was deleted.
+  playerId          String?           @map("player_id") @db.Uuid
+  status            WebLoginStatus    @default(pending)
+  /// Provider of the proven login (set when the browser finished).
+  provider          IdentityProvider?
+  /// The account the game signs in to when it collects the session.
+  resultPlayerId    String?           @map("result_player_id") @db.Uuid
+  /// true = two accounts with progress were merged after the confirmation in the browser.
+  merged            Boolean           @default(false)
+  /// The account that was absorbed into the result (link with an empty account, or a merge).
+  removedPlayerId   String?           @map("removed_player_id") @db.Uuid
+  /// Stable error code of a failed request (e.g. `banned`, `merge_blocked_banned`).
+  error             String?
+  /// `awaiting_confirm`: HMAC of the secret the browser needs to confirm.
+  confirmSecretHash String?           @map("confirm_secret_hash")
+  /// `awaiting_confirm`: the proven login, applied once the browser confirms (secrets encrypted).
+  pendingLogin      Json?             @map("pending_login")
+  /// Language of mails sent for this request (`en`, `de`).
+  locale            String            @default("en")
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt         DateTime          @map("expires_at") @db.Timestamptz(6)
+  completedAt       DateTime?         @map("completed_at") @db.Timestamptz(6)
+
+  player       Player? @relation("WebLoginTarget", fields: [playerId], references: [id], onDelete: SetNull)
+  resultPlayer Player? @relation("WebLoginResult", fields: [resultPlayerId], references: [id], onDelete: SetNull)
+
+  @@index([expiresAt], map: "web_login_requests_expires_at_idx")
+  @@map("web_login_requests")
+}
+
+/// Provider tokens to revoke (Apple requires it when an account is deleted or Sign in with Apple
+/// is unlinked; P-039). Written in the same transaction as the deletion, sent right after it and
+/// retried by the housekeeping; the token is encrypted with a key derived from BETTER_AUTH_SECRET.
+model OAuthTokenRevocation {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider      String
+  clientId      String   @map("client_id")
+  token         String
+  tokenType     String   @map("token_type")
+  attempts      Int      @default(0)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  nextAttemptAt DateTime @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+
+  @@index([nextAttemptAt], map: "oauth_token_revocations_next_attempt_at_idx")
+  @@map("oauth_token_revocations")
 }

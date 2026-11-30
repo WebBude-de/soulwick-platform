@@ -6,6 +6,8 @@ import {
   GuildTag,
   IsoDateTime,
   PaginationQuery,
+  PlayerAppearance,
+  PlayerLevel,
   PlayerName,
   RunMode,
   Uuid,
@@ -18,6 +20,7 @@ import {
   RelayKickRequest,
   RelayKickResponse,
   RelayRoomList,
+  RelayRoomSummary,
 } from "./lobby.ts";
 
 /** Wraps a page of results with the total count of matching rows. */
@@ -141,6 +144,8 @@ export const AdminStats = z.object({
   activeGuilds7d: z.number().int().optional(),
   /** Deleted accounts (all channels) in the last 7 days, from the deletion log (P-026). */
   deletions7d: z.number().int().optional(),
+  /** Bug reports with status `new` (P-033). Optional for older API builds. */
+  newBugReports: z.number().int().optional(),
 });
 export type AdminStats = z.infer<typeof AdminStats>;
 
@@ -222,7 +227,13 @@ export const AdminPlayerListItem = z.object({
   createdAt: IsoDateTime,
   lastSeenAt: IsoDateTime,
   banned: z.boolean(),
+  /** Tag of the oldest active guild (same as `guildTags[0]`), null if none. */
   guildTag: z.string().nullable(),
+  /** Tags of all active guilds, oldest membership first (D-147). Optional for older API builds. */
+  guildTags: z.array(z.string()).optional(),
+  /** Account XP and level (D-188, read only). Optional for older API builds. */
+  xp: z.number().int().min(0).optional(),
+  level: PlayerLevel.optional(),
 });
 export type AdminPlayerListItem = z.infer<typeof AdminPlayerListItem>;
 
@@ -260,13 +271,30 @@ export const AdminRun = z.object({
 });
 export type AdminRun = z.infer<typeof AdminRun>;
 
+/** TESTWERT: name changes are kept this many days (rate limit and moderation history, P-034). */
+export const NAME_HISTORY_RETENTION_DAYS = 90;
+/** Most entries in AdminPlayerDetail.nameHistory. */
+export const ADMIN_NAME_HISTORY_LIMIT = 20;
+
 /** Number of runs in AdminPlayerDetail.recentRuns (newest first). */
 export const ADMIN_PLAYER_RECENT_RUNS = 20;
 
+export const AdminPlayerGuild = z.object({
+  id: Uuid,
+  name: z.string(),
+  tag: z.string(),
+  role: GuildRole,
+});
+export type AdminPlayerGuild = z.infer<typeof AdminPlayerGuild>;
+
 export const AdminPlayerDetail = AdminPlayerListItem.extend({
-  guild: z
-    .object({ id: Uuid, name: z.string(), tag: z.string(), role: GuildRole })
-    .nullable(),
+  /** Oldest active guild membership (same as `guilds[0]`), null if none. */
+  guild: AdminPlayerGuild.nullable(),
+  /**
+   * All active guilds, oldest membership first (D-147: up to MAX_GUILDS_PER_PLAYER). Optional for
+   * older API builds.
+   */
+  guilds: z.array(AdminPlayerGuild).optional(),
   /** Full ban history, newest first (active and expired/revoked). */
   bans: z.array(AdminBan),
   /** The last ADMIN_PLAYER_RECENT_RUNS runs the player took part in, newest first. */
@@ -275,6 +303,23 @@ export const AdminPlayerDetail = AdminPlayerListItem.extend({
   runsTotal: z.number().int().optional(),
   /** Moderation notes on this player (P-023; optional for older API builds). */
   noteCount: z.number().int().optional(),
+  /** The account's character (P-034, read only); null = default. Optional for older API builds. */
+  appearance: PlayerAppearance.nullable().optional(),
+  /**
+   * Recent name changes, newest first (P-034; kept NAME_HISTORY_RETENTION_DAYS, at most
+   * ADMIN_NAME_HISTORY_LIMIT entries). `byAdmin` = renamed in the admin panel. Optional for older
+   * API builds.
+   */
+  nameHistory: z
+    .array(
+      z.object({
+        oldName: z.string(),
+        newName: z.string(),
+        changedAt: IsoDateTime,
+        byAdmin: z.boolean(),
+      })
+    )
+    .optional(),
 });
 export type AdminPlayerDetail = z.infer<typeof AdminPlayerDetail>;
 
@@ -338,6 +383,10 @@ export const CreatePlayerNoteRequest = z.object({
 });
 export type CreatePlayerNoteRequest = z.infer<typeof CreatePlayerNoteRequest>;
 
+/**
+ * PATCH /admin/players/:id (moderator and admin) -> `{ id, name }`: renames without the players'
+ * limit; audit `player.rename`, recorded in the name history with `byAdmin`.
+ */
 export const RenamePlayerRequest = z.object({ name: PlayerName });
 export type RenamePlayerRequest = z.infer<typeof RenamePlayerRequest>;
 
@@ -482,6 +531,30 @@ export const CreateAdminUserRequest = z.object({
 export type CreateAdminUserRequest = z.infer<typeof CreateAdminUserRequest>;
 
 /**
+ * `POST /admin/admins/:id/password` (role admin only) `AdminSetPasswordRequest` -> 200
+ * `AdminSetPasswordResponse`: sets a new password for another admin or moderator account (a
+ * disabled account stays disabled) and ends all its sessions. Not for the own account (that is
+ * `POST /admin/me/password` with the current password). Audit `admin.password_reset` (target
+ * `admin_user`, details `email` and `revokedSessions`; never the password). The emergency script
+ * `bun run db:admin:password <email>` writes the same action with `adminId` null and
+ * `source: "script"`.
+ * Errors: 400 `cannot_change_self` (own id), 404 `not_found` (no admin account with this id or a
+ * malformed id), 400 `validation_error` (password shorter than 12 or longer than 256
+ * characters), 403 `forbidden` (moderator), 429 `rate_limited` (10 requests per minute and IP,
+ * TESTWERT).
+ */
+export const AdminSetPasswordRequest = z.object({
+  newPassword: AdminPassword,
+});
+export type AdminSetPasswordRequest = z.infer<typeof AdminSetPasswordRequest>;
+
+export const AdminSetPasswordResponse = z.object({
+  /** Number of sessions of the target account that were ended (all of them). */
+  revokedSessions: z.number().int().min(0),
+});
+export type AdminSetPasswordResponse = z.infer<typeof AdminSetPasswordResponse>;
+
+/**
  * Stable action names written to audit_log.action today. `AuditEntry.action` stays a plain
  * string, so rows with retired actions (`legal.refresh`, `legal.register_push_client`, removed
  * with P-025; `deletion_request.resolve`, removed with P-026) remain readable.
@@ -508,6 +581,9 @@ export const AuditAction = z.enum([
   "relay.kick",
   "admin.password_change",
   "admin.email_change",
+  "admin.password_reset",
+  "bug_report.status",
+  "bug_report.delete",
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 
@@ -515,15 +591,27 @@ export type AuditAction = z.infer<typeof AuditAction>;
 
 /**
  * GET /admin/relay/rooms (moderator and admin): the relay's `GET /internal/rooms`, passed
- * through. POST /admin/relay/rooms/:code/close `{ reason }` and POST
+ * through and enriched with `guildTag`/`guildName` (D-147). POST /admin/relay/rooms/:code/close `{ reason }` and POST
  * /admin/relay/rooms/:code/kick `{ playerId, reason }` (moderator and admin; audit
  * `relay.room_close` with target `relay_room`/code, `relay.kick` with target `player`).
  * Errors: 501 `relay_not_configured` (no RELAY_INTERNAL_URL/KEY), 502 `relay_unavailable` (relay
  * not reachable, timeout, wrong key, unexpected answer), 404 `room_not_found`, 404
  * `player_not_in_room`, 400 `validation_error`.
  */
-export const AdminRelayRoomList = RelayRoomList;
-export type AdminRelayRoomList = RelayRoomList;
+export const AdminRelayRoom = RelayRoomSummary.extend({
+  /**
+   * Tag and name of the room's guild (guild rooms; D-147), null for quick rooms or a guild that no
+   * longer exists. Added by the API; optional for older API builds.
+   */
+  guildTag: z.string().nullable().optional(),
+  guildName: z.string().nullable().optional(),
+});
+export type AdminRelayRoom = z.infer<typeof AdminRelayRoom>;
+
+export const AdminRelayRoomList = RelayRoomList.extend({
+  rooms: z.array(AdminRelayRoom),
+});
+export type AdminRelayRoomList = z.infer<typeof AdminRelayRoomList>;
 export const AdminRelayCloseRoomRequest = RelayCloseRoomRequest;
 export type AdminRelayCloseRoomRequest = RelayCloseRoomRequest;
 export const AdminRelayCloseRoomResponse = RelayCloseRoomResponse;
@@ -592,23 +680,28 @@ export const AdminDeletePlayerRequest = z.object({
 });
 export type AdminDeletePlayerRequest = z.infer<typeof AdminDeletePlayerRequest>;
 
+export const AdminDeletedGuildMembership = z.object({
+  id: Uuid,
+  tag: z.string(),
+  /** The player was the last member, so the guild was disbanded. */
+  disbanded: z.boolean(),
+  /** Set when the player was the founder and the role passed on (P-102). */
+  newFounderId: Uuid.nullable(),
+});
+export type AdminDeletedGuildMembership = z.infer<
+  typeof AdminDeletedGuildMembership
+>;
+
 /** 200 of DELETE /admin/players/:id. */
 export const AdminDeletePlayerResponse = z.object({
   /** Id of the deleted account (no longer exists). */
   id: Uuid,
   /** Name at deletion time. */
   name: z.string(),
-  /** Guild the player was in, null if none. */
-  guild: z
-    .object({
-      id: Uuid,
-      tag: z.string(),
-      /** The player was the last member, so the guild was disbanded. */
-      disbanded: z.boolean(),
-      /** Set when the player was the founder and the role passed on (P-102). */
-      newFounderId: Uuid.nullable(),
-    })
-    .nullable(),
+  /** Oldest guild the player was in (same as `guilds[0]`), null if none. */
+  guild: AdminDeletedGuildMembership.nullable(),
+  /** Every guild the player was in (D-147). Optional for older API builds. */
+  guilds: z.array(AdminDeletedGuildMembership).optional(),
   /** The account had an active ban (P-026). */
   wasBanned: z.boolean(),
 });

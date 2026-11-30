@@ -9,7 +9,7 @@ export type ApiResult<T> =
       error?: string;
     };
 
-const DEFAULT_API_URL = "http://localhost:8787";
+const DEFAULT_API_URL = "http://localhost:3102";
 const TIMEOUT_MS = 5000;
 
 /** Server-side GET against the Soulwick API (env API_URL). Never throws. */
@@ -26,6 +26,30 @@ export async function apiGet<T>(
     });
     if (!res.ok) {
       return { ok: false, status: res.status };
+    }
+    return { ok: true, data: (await res.json()) as T };
+  } catch {
+    return { ok: false, status: "unreachable" };
+  }
+}
+
+/**
+ * Server-side GET for per-visitor state that must never be cached (the web login of KF11).
+ * Never throws; failed responses carry the API's `error` code like `apiPost`.
+ */
+export async function apiGetFresh<T>(
+  path: string,
+  extraHeaders: Record<string, string> = {}
+): Promise<ApiResult<T>> {
+  const base = process.env.API_URL ?? DEFAULT_API_URL;
+  try {
+    const res = await fetch(new URL(path, base), {
+      cache: "no-store",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      headers: { ...extraHeaders, accept: "application/json" },
+    });
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: await errorCode(res) };
     }
     return { ok: true, data: (await res.json()) as T };
   } catch {

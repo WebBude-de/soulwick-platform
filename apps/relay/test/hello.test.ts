@@ -14,21 +14,48 @@ const hello = (token: string, protocolVersion = 1) => ({
 });
 
 describe("hello", () => {
-  it("welcomes a valid player with name and limits", async () => {
+  it("welcomes a valid player with name, level, danger level, rank and limits", async () => {
     const h = createHarness();
-    const s = h.status.add("Lumen");
+    const s = h.status.add("Lumen", {
+      level: 7,
+      danger: 3,
+      rank: { tier: "candle", step: 1 },
+    });
     const p = h.connect();
     await p.send(hello(await playerToken(s.playerId)));
     expect(p.t.last()).toEqual({
       type: "welcome",
       playerId: s.playerId,
       name: "Lumen",
+      level: 7,
+      danger: 3,
+      rank: { tier: "candle", step: 1 },
       protocolVersion: 1,
       maxFrameBytes: 65_536,
       maxPlayers: 4,
       clientRouting: "host_only",
     });
     expect(p.client.closed).toBe(false);
+  });
+
+  it("passes level, danger level and rank into the room peers; an older API without them gives null (D-188, D-194)", async () => {
+    const h = createHarness();
+    const host = await h.host("Host");
+    const rank = { tier: "flame", step: 2 } as const;
+    const a = await h.player("Ash", {
+      status: { level: 12, danger: 7, rank },
+    });
+    await a.send({ type: "join", code: host.code });
+    const joined = a.t.of("joined")[0];
+    expect(joined?.room.peers.map((peer) => peer.level)).toEqual([null, 12]);
+    expect(joined?.room.peers.map((peer) => peer.danger)).toEqual([null, 7]);
+    expect(joined?.room.peers.map((peer) => peer.rank)).toEqual([null, rank]);
+    expect(host.t.of("peer_joined")[0]?.peer).toMatchObject({
+      name: "Ash",
+      level: 12,
+      danger: 7,
+      rank,
+    });
   });
 
   it("rejects invalid, foreign-key, expired, wrong-audience and HS256 tokens with unauthorized (4001)", async () => {
@@ -226,6 +253,51 @@ describe("guild rooms", () => {
     ]);
     await member.send({ type: "join", code: created?.code });
     expect(member.t.of("joined")[0]?.peerId).toBe(2);
+  });
+
+  it("admit members of several guilds through guildIds (D-147)", async () => {
+    const h = createHarness();
+    const [g1, g2, g3] = [randomUUID(), randomUUID(), randomUUID()];
+    const founder = await h.player("Founder", {
+      status: { guildId: g1, guildIds: [g1, g2] },
+    });
+    const member = await h.player("Member", {
+      status: { guildId: g3, guildIds: [g3, g2] },
+    });
+    const outsider = await h.player("Outsider", {
+      status: { guildId: g1, guildIds: [g1] },
+    });
+
+    await founder.send({ type: "create", mode: "guild", guildId: g2 });
+    const created = founder.t.of("created")[0];
+    expect(created?.room).toMatchObject({ mode: "guild", guildId: g2 });
+
+    await outsider.send({ type: "join", code: created?.code });
+    expect(outsider.t.errors()).toEqual(["not_guild_member"]);
+    await member.send({ type: "join", code: created?.code });
+    expect(member.t.of("joined")[0]?.peerId).toBe(2);
+  });
+
+  it("ask the API again when a cached answer says not a member", async () => {
+    const h = createHarness();
+    const guildId = randomUUID();
+    const founder = await h.player("Founder", {
+      status: { guildId, guildIds: [guildId] },
+    });
+    // Cached before the player joined the guild.
+    h.status.cached.set(founder.status.playerId, {
+      ...founder.status,
+      guildId: null,
+      guildIds: [],
+    });
+    await founder.send({ type: "create", mode: "guild", guildId });
+    expect(founder.t.of("created")[0]?.room.guildId).toBe(guildId);
+    expect(h.status.forgotten).toEqual([founder.status.playerId]);
+
+    // Members are not asked twice.
+    await founder.send({ type: "leave" });
+    await founder.send({ type: "create", mode: "guild", guildId });
+    expect(h.status.forgotten).toHaveLength(1);
   });
 
   it("reject joins with api_unavailable while the API is down", async () => {

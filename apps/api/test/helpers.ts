@@ -107,7 +107,7 @@ export const testConfig = (overrides: Record<string, string> = {}): Config =>
   loadConfig({
     NODE_ENV: "test",
     BETTER_AUTH_SECRET: "test-better-auth-secret-0123456789abcdef",
-    BETTER_AUTH_URL: "http://localhost:8787",
+    BETTER_AUTH_URL: "http://localhost:3102",
     DEV_AUTH_ENABLED: "true",
     DEV_AUTH_KEY: DEV_KEY,
     RATE_LIMIT_PER_MINUTE: "100000",
@@ -115,6 +115,13 @@ export const testConfig = (overrides: Record<string, string> = {}): Config =>
     DELETION_REQUESTS_PER_HOUR: "100000",
     GUEST_LOGINS_PER_MINUTE: "100000",
     GUEST_ACCOUNTS_PER_HOUR: "100000",
+    BUG_REPORTS_PER_HOUR: "100000",
+    BUG_REPORTS_PER_IP_PER_HOUR: "100000",
+    WORLD_WRITES_PER_HOUR: "100000",
+    LOGIN_ATTEMPTS_PER_MINUTE: "100000",
+    PASSWORD_FAILURES_PER_USERNAME: "100000",
+    MAGIC_LINKS_PER_HOUR: "100000",
+    MAGIC_LINKS_PER_ADDRESS_PER_HOUR: "100000",
     KNOWN_GAME_VERSIONS: "0.9.0,1.0.0",
     MIN_SECONDS_PER_ROOM: "8",
     LOG_LEVEL: process.env.TEST_LOG_LEVEL ?? "silent",
@@ -134,7 +141,7 @@ interface ReqOpts {
  */
 export async function createTestContext(
   configOverrides: Record<string, string> = {},
-  deps: Pick<BaseDeps, "fetch" | "now"> = {}
+  deps: Pick<BaseDeps, "fetch" | "now" | "gameCenterCas"> = {}
 ) {
   const base = baseDatabaseUrl();
   const dbName = `soulwick_test_${randomBytes(4).toString("hex")}`;
@@ -202,6 +209,9 @@ export async function createTestContext(
       durationSeconds: number;
       seed: string;
       gameVersion: string;
+      endReason: string;
+      remainingGold: number;
+      reportId: string;
     }>
   ) {
     return req("POST", "/runs", {

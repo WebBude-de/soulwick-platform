@@ -1,6 +1,6 @@
 # AGENTS.md – Soulwick Platform
 
-> **Stand:** 15.10.2026 · Gilt für jeden Agenten und jeden neuen Chat in diesem Repo. Die gemeinsame
+> **Stand:** 17.10.2026 · Gilt für jeden Agenten und jeden neuen Chat in diesem Repo. Die gemeinsame
 > Arbeitsweise (Rollen Orchestrator/Fach-Agent/Integrator, Pakete mit Besitzliste, Berichte) steht in
 > `../soulwick/AGENTS.md` und gilt hier genauso. Diese Datei ergänzt nur, was für die Plattform
 > besonders ist.
@@ -8,16 +8,22 @@
 ## 1. Erst lesen
 
 1. [README.md](README.md): was das Repo ist, Aufbau, Schnellstart.
-2. `../soulwick/docs/PRODUKT.md`: Produktüberblick und Begriffe für beide Repos.
+2. `../soulwick/docs/PRODUKT.md`: Produktkontext für beide Repos (Zielgruppe, Ton, Maskottchen Flint,
+   Geschäftsmodell, Open Source); Begriffe in `../soulwick/docs/GLOSSAR.md`.
 3. [docs/PRD.md](docs/PRD.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
    [docs/TECHSTACK.md](docs/TECHSTACK.md), [docs/ROADMAP.md](docs/ROADMAP.md),
    [docs/DECISIONS.md](docs/DECISIONS.md).
 4. Je nach Aufgabe: [docs/KONZEPT_ONLINE.md](docs/KONZEPT_ONLINE.md) (Relay, Anmeldung, Versionen),
    [infra/DOKPLOY.md](infra/DOKPLOY.md) (Server), [docs/design/README.md](docs/design/README.md) (UI;
-   `web-dev`/`admin-dev` zusätzlich [docs/design/TOKENS.md](docs/design/TOKENS.md) und den Handoff ihrer App).
+   `web-dev`/`admin-dev` zusätzlich [docs/design/TOKENS.md](docs/design/TOKENS.md); `web-dev` liest
+   [docs/design/web/KONZEPT_WEB.md](docs/design/web/KONZEPT_WEB.md) statt des abgelösten Handoffs und
+   [docs/design/web/BRIEFING_WEB.md](docs/design/web/BRIEFING_WEB.md), `admin-dev`
+   [docs/design/admin/README.md](docs/design/admin/README.md)).
 5. Die README des Ordners, in dem gearbeitet wird (`apps/*/README.md`, `packages/contracts/README.md`).
 6. Produkt-Entscheidungen im Spiel-Repo `../soulwick/docs/DECISIONS.md` (v. a. D-080 bis D-085, D-093,
-   D-108, D-119, D-121, D-122) und dessen `docs/ROADMAP_MULTIPLAYER.md` (MP7–MP9).
+   D-108, D-119, D-121, D-122 und D-173 bis D-179: Zielgruppe, Ton, Flint, Geschäftsmodell, Code offen
+   und Inhalte geschützt, Doku-Regel, Reihenfolge), die Phasen-Übersicht `../soulwick/docs/ROADMAP.md`
+   und `../soulwick/docs/ROADMAP.md` (MP7–MP9).
 
 ## 2. Regeln
 
@@ -53,6 +59,10 @@ Nur der Integrator oder ein Agent nach dem anderen ändert: Root-`package.json`,
 `turbo.json`, `bunfig.toml`, `biome.jsonc`, `packages/contracts`, `packages/db/prisma` (Schema und
 Migrationen), `infra/` (Compose und `DOKPLOY.md`), `docs/DECISIONS.md`.
 
+**Worktrees** (Projektmitglied 03.11.2026): nur im Repo unter `.worktrees/<name>` (gitignored,
+`git worktree add .worktrees/<name> -b <branch>`), **nie** als Ordner neben dem Repo; nach dem Merge
+oder Abbruch wieder entfernen, keine Reste aufheben.
+
 **Doku-Besitz:** `docs/design/<app>/HANDOFF_<APP>.md` und die Mockups schreibt nur das Projektmitglied
 (Ausgabe von Claude Design), Agenten lesen sie. `docs/design/TOKENS.md`, `docs/design/README.md` und
 `../soulwick/docs/PRODUKT.md` ändert nur der Integrator. Neue P-Nummer: vorher die höchste vorhandene in
@@ -78,9 +88,10 @@ New environment variables, How verified (Befehle + Ergebnisse), Open points.
 ## 5. Lokal arbeiten
 
 Ablauf und Zugänge: [README.md](README.md) „Schnellstart lokal“. Kurz: `.env.example` kopieren →
-`bun install` → `bun run services:up` (nur Postgres, Port 5432) → `bun run db:deploy` →
-`bun run db:seed:dev` → `bun dev` (Web 3000, Admin 3001, API 8787, Relay 8790). Läuft der Dev-Server des
-Projektmitglieds schon, eigene Instanzen auf anderen Ports starten (z. B. `PORT=8797`), nicht dessen
+`bun install` → `bun run services:up` (nur Postgres, Port 5532) → `bun run db:deploy` →
+`bun run db:seed:dev` → `bun dev` (Web 3100, Admin 3101, API 3102, Relay 3103;
+Port-Block 1, P-035). Läuft der Dev-Server des
+Projektmitglieds schon, eigene Instanzen auf anderen Ports starten (z. B. `PORT=3152`), nicht dessen
 Prozesse beenden. Mehr zum Seed: [apps/api/README.md](apps/api/README.md).
 
 ## 6. Prüfen vor jedem Bericht

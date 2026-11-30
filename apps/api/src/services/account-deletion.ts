@@ -2,6 +2,7 @@ import { createHmac, randomInt, randomUUID } from "node:crypto";
 import {
   type AccountDeletionChannel,
   type AccountDeletionPreview,
+  type AdminDeletedGuildMembership,
   type AdminDeletePlayerResponse,
   DELETION_CODE_LENGTH,
   DELETION_CODE_MAX_ATTEMPTS,
@@ -16,11 +17,14 @@ import {
   isUniqueViolation,
   withCause,
 } from "../lib/errors.ts";
+import { forEachSequential } from "../lib/sequential.ts";
 import { signDeletionToken, verifyDeletionToken } from "../lib/tokens.ts";
+import { queueAppleRevocations } from "./apple.ts";
 import { writeAudit } from "./audit.ts";
 import { findActiveBan } from "./bans.ts";
+import { countBugReportsOf } from "./bug-reports.ts";
 import type { Db, Tx } from "./db-types.ts";
-import { findMembership, removeMember } from "./guilds.ts";
+import { findMemberships, removeMember } from "./guilds.ts";
 
 /**
  * Automatic account deletion (P-026, KONZEPT_ONLINE.md §3.7): one-time deletion codes for the
@@ -153,10 +157,16 @@ export async function verifyDeletionCode(
     });
     throw invalidCode();
   }
-  const membership = await findMembership(db, row.player.id);
+  const memberships = await findMemberships(db, row.player.id);
+  const guilds = memberships.map((m) => ({
+    name: m.name,
+    tag: m.tag,
+    role: m.role,
+  }));
   const runCount = await db.runPlayer.count({
     where: { playerId: row.player.id },
   });
+  const bugReportCount = await countBugReportsOf(db, row.player.id);
   const { token, expiresAt } = await signDeletionToken(
     row.player.id,
     row.id,
@@ -169,8 +179,12 @@ export async function verifyDeletionCode(
     expiresAt,
     account: {
       playerName: row.player.name,
-      guild: membership ? { name: membership.name, tag: membership.tag } : null,
+      guild: memberships[0]
+        ? { name: memberships[0].name, tag: memberships[0].tag }
+        : null,
+      guilds,
       runCount,
+      bugReportCount,
     },
   };
 }
@@ -179,13 +193,16 @@ export async function verifyDeletionCode(
 export type DeletedAccount = Pick<
   AdminDeletePlayerResponse,
   "guild" | "wasBanned"
->;
+> & { guilds: AdminDeletedGuildMembership[] };
 
 /**
  * Deletes an account; the one implementation behind DELETE /me, the website confirmation and
  * DELETE /admin/players/:id. Guild membership is removed first (founder role passes on, P-102;
- * the last member disbands the guild); identities, bans, link and deletion codes, notes and run
- * participation rows go with the player (ON DELETE CASCADE), so runs stay for guild boards but
+ * the last member disbands the guild); identities, bans, link and deletion codes, notes, bug reports,
+ * XP entries, cloud worlds with their backups (D-188), the account state (talents, spells, seen
+ * flags; KF3b), the Better Auth user with its sessions, password hash, OAuth rows and e-mail
+ * (KF5; Apple tokens are queued for revocation first) and run participation rows go with the
+ * player (ON DELETE CASCADE), so runs stay for guild boards but
  * no longer reference the player. Writes the deletion log row (no name, P-026).
  */
 export async function deletePlayerAccount(
@@ -199,16 +216,28 @@ export async function deletePlayerAccount(
 ): Promise<DeletedAccount> {
   const { playerId, channel, secret, now } = input;
   const wasBanned = (await findActiveBan(tx, playerId, now)) !== null;
-  const membership = await findMembership(tx, playerId);
-  let guild: DeletedAccount["guild"] = null;
-  if (membership) {
-    const result = await removeMember(tx, membership.guildId, playerId, now);
-    guild = {
-      id: membership.guildId,
-      tag: membership.tag,
-      disbanded: result.disbanded,
-      newFounderId: result.newFounderId,
-    };
+  // Every guild the player is in (D-147), one after the other: each hand-over is independent.
+  const guilds: AdminDeletedGuildMembership[] = [];
+  await forEachSequential(
+    await findMemberships(tx, playerId),
+    async (membership) => {
+      const result = await removeMember(tx, membership.guildId, playerId, now);
+      guilds.push({
+        id: membership.guildId,
+        tag: membership.tag,
+        disbanded: result.disbanded,
+        newFounderId: result.newFounderId,
+      });
+    }
+  );
+  // Apple requires revoking its tokens when the account goes (P-039); the rows vanish with the
+  // player, so the tokens are queued first and sent after the commit (`sendRevocations`).
+  const user = await tx.user.findUnique({
+    where: { playerId },
+    select: { id: true },
+  });
+  if (user) {
+    await queueAppleRevocations(tx, { userId: user.id });
   }
   await tx.player.delete({ where: { id: playerId } });
   await tx.accountDeletion.create({
@@ -219,7 +248,7 @@ export async function deletePlayerAccount(
       playerHash: deletionLogHash(playerId, secret),
     },
   });
-  return { guild, wasBanned };
+  return { guild: guilds[0] ?? null, guilds, wasBanned };
 }
 
 const invalidToken = () =>
@@ -312,7 +341,7 @@ export async function adminDeletePlayer(
         if (!player) {
           throw playerNotFound();
         }
-        const { guild, wasBanned } = await deletePlayerAccount(tx, {
+        const { guild, guilds, wasBanned } = await deletePlayerAccount(tx, {
           playerId: player.id,
           channel: "admin",
           secret: input.secret,
@@ -329,9 +358,17 @@ export async function adminDeletePlayer(
             ...(guild
               ? { guildId: guild.id, guildDisbanded: guild.disbanded }
               : {}),
+            ...(guilds.length > 1
+              ? {
+                  guilds: guilds.map((g) => ({
+                    id: g.id,
+                    disbanded: g.disbanded,
+                  })),
+                }
+              : {}),
           },
         });
-        return { id: player.id, name: player.name, guild, wasBanned };
+        return { id: player.id, name: player.name, guild, guilds, wasBanned };
       },
       { timeout: DELETE_TIMEOUT_MS }
     );

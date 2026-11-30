@@ -14,7 +14,7 @@ import {
   renamePlayer,
   unbanPlayer,
 } from "@/app/actions";
-import { DangerAction } from "@/components/danger-action";
+import { DangerAction, RowDangerAction } from "@/components/danger-action";
 import { RunTable } from "@/components/run-table";
 import {
   Chip,
@@ -24,9 +24,16 @@ import {
   Flash,
   PageTitle,
   Section,
+  Truncate,
+  When,
 } from "@/components/ui";
 import { type ApiResult, api, getMe, isAdmin } from "@/lib/api";
-import { formatDateTime, GUILD_ROLE_LABEL } from "@/lib/format";
+import {
+  APPEARANCE_COLOR_SLOTS,
+  CHARACTER_LABEL,
+  formatDateTime,
+  GUILD_ROLE_LABEL,
+} from "@/lib/format";
 
 export const metadata: Metadata = { title: "Spieler" };
 
@@ -54,6 +61,8 @@ export default async function PlayerDetailPage({
     return <ErrorBox message={result.message} />;
   }
   const p = result.data;
+  // Several guilds per player (D-147), oldest membership first; older API builds only send `guild`.
+  const guilds = p.guilds ?? (p.guild ? [p.guild] : []);
   const notes = await api<AdminPlayerNoteList>(
     `/admin/players/${encodeURIComponent(p.id)}/notes`
   );
@@ -71,6 +80,13 @@ export default async function PlayerDetailPage({
             <span className="mx-2">·</span>
             <Link className="link" href={`/protokoll?id=${p.id}`}>
               Protokoll zu diesem Spieler
+            </Link>
+            <span className="mx-2">·</span>
+            <Link
+              className="link"
+              href={`/bug-meldungen?status=alle&spieler=${p.id}`}
+            >
+              Bug-Meldungen
             </Link>
           </>
         }
@@ -94,28 +110,50 @@ export default async function PlayerDetailPage({
                   Steam-ID <span className="font-data">{p.steamId}</span>
                 </>
               ) : p.hasDeviceId ? (
-                "Geräte-ID (Testphase)"
+                "Gastkonto (Gerät)"
               ) : (
                 "–"
               ),
             },
             {
-              label: "Gilde",
-              value: p.guild ? (
-                <>
-                  <Link className="link" href={`/gilden/${p.guild.id}`}>
-                    <span className="font-data">[{p.guild.tag}]</span>{" "}
-                    {p.guild.name}
-                  </Link>
-                  <span className="text-muted">
-                    {" "}
-                    · {GUILD_ROLE_LABEL[p.guild.role]}
-                  </span>
-                </>
-              ) : (
-                "–"
-              ),
+              label: guilds.length > 1 ? "Gilden" : "Gilde",
+              value:
+                guilds.length === 0 ? (
+                  "–"
+                ) : (
+                  <ul className="space-y-1">
+                    {guilds.map((g) => (
+                      <li
+                        className="flex min-w-0 items-center gap-2"
+                        key={g.id}
+                      >
+                        <Link
+                          className="link flex min-w-0 items-center gap-1.5"
+                          href={`/gilden/${g.id}`}
+                          title={`[${g.tag}] ${g.name}`}
+                        >
+                          <span className="font-data">[{g.tag}]</span>
+                          <span className="cell-truncate max-w-72">
+                            {g.name}
+                          </span>
+                        </Link>
+                        <span className="whitespace-nowrap text-muted">
+                          · {GUILD_ROLE_LABEL[g.role] ?? g.role}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ),
             },
+            // Older API builds do not send `appearance` at all: leave the row out.
+            ...(p.appearance === undefined
+              ? []
+              : [
+                  {
+                    label: "Figur",
+                    value: <Appearance appearance={p.appearance} />,
+                  },
+                ]),
             {
               label: "Erstellt",
               value: (
@@ -181,6 +219,7 @@ export default async function PlayerDetailPage({
             Umbenennen
           </button>
         </form>
+        {p.nameHistory ? <NameHistory entries={p.nameHistory} /> : null}
       </Section>
 
       <Section
@@ -237,31 +276,34 @@ export default async function PlayerDetailPage({
             <tbody>
               {p.bans.map((b) => (
                 <tr key={b.id}>
-                  <td className="wrap-break-word max-w-md">{b.reason}</td>
+                  <td className="wrap-break-word">{b.reason}</td>
                   <td>
                     {b.active ? (
                       <Chip tone="danger">aktiv</Chip>
                     ) : b.revokedAt ? (
-                      <div className="space-y-1">
-                        <Chip tone="muted">aufgehoben</Chip>
-                        <div className="text-muted text-xs">
-                          <span className="font-data">
-                            {formatDateTime(b.revokedAt)}
-                          </span>
-                          {b.revokedBy ? ` · ${b.revokedBy}` : ""}
-                        </div>
-                      </div>
+                      <Chip
+                        title={`aufgehoben ${formatDateTime(b.revokedAt)}${b.revokedBy ? ` von ${b.revokedBy}` : ""}`}
+                        tone="muted"
+                      >
+                        aufgehoben
+                      </Chip>
                     ) : (
                       <Chip tone="muted">abgelaufen</Chip>
                     )}
                   </td>
-                  <td className="whitespace-nowrap font-data">
-                    {formatDateTime(b.createdAt)}
+                  <td>
+                    <When iso={b.createdAt} />
                   </td>
-                  <td className="whitespace-nowrap font-data">
-                    {b.expiresAt ? formatDateTime(b.expiresAt) : "dauerhaft"}
+                  <td>
+                    {b.expiresAt ? (
+                      <When iso={b.expiresAt} />
+                    ) : (
+                      <span className="whitespace-nowrap">dauerhaft</span>
+                    )}
                   </td>
-                  <td className="break-all text-muted">{b.createdBy ?? "–"}</td>
+                  <td className="text-muted">
+                    <Truncate max="max-w-56">{b.createdBy ?? "–"}</Truncate>
+                  </td>
                 </tr>
               ))}
               {p.bans.length === 0 ? (
@@ -293,9 +335,13 @@ export default async function PlayerDetailPage({
               <>
                 <p>
                   Löscht das Konto endgültig: Identitäten, Sperren und
-                  Run-Teilnahmen. Die Gildenmitgliedschaft endet (die
-                  Gründerrolle geht weiter, als letztes Mitglied wird die Gilde
-                  aufgelöst). Das lässt sich nicht rückgängig machen.
+                  Run-Teilnahmen.{" "}
+                  {guilds.length === 0
+                    ? ""
+                    : guilds.length === 1
+                      ? "Die Mitgliedschaft in der Gilde endet (die Gründerrolle geht weiter, als letztes Mitglied wird die Gilde aufgelöst). "
+                      : `Alle ${guilds.length} Gildenmitgliedschaften enden (Gründerrollen gehen weiter, wo der Spieler letztes Mitglied ist, wird die Gilde aufgelöst). `}
+                  Das lässt sich nicht rückgängig machen.
                 </p>
                 <p className="text-muted">
                   Spieler löschen ihr Konto selbst (im Spiel oder auf der
@@ -321,6 +367,88 @@ export default async function PlayerDetailPage({
         </Section>
       ) : null}
     </>
+  );
+}
+
+/**
+ * The account's character (P-034): figure name plus the four palette indexes. The panel has no
+ * palette, so the colours show as numbered swatches; null = the game's default character.
+ */
+function Appearance({
+  appearance,
+}: {
+  appearance: AdminPlayerDetail["appearance"];
+}) {
+  if (!appearance) {
+    return <span className="text-muted">Standardfigur (nichts gewählt)</span>;
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <span className="font-semibold">
+        {CHARACTER_LABEL[appearance.character] ?? appearance.character}
+      </span>
+      <span className="flex flex-wrap items-center gap-3 text-muted text-xs">
+        {APPEARANCE_COLOR_SLOTS.map((slot) => {
+          const index = appearance.colors[slot.key];
+          return (
+            <span
+              className="flex items-center gap-1.5"
+              key={slot.key}
+              title={
+                index === undefined
+                  ? `${slot.label}: nicht gewählt`
+                  : `${slot.label}: Farbe ${index} (Palette 0–7)`
+              }
+            >
+              {slot.label}
+              <span className="swatch font-data">{index ?? "–"}</span>
+            </span>
+          );
+        })}
+      </span>
+    </span>
+  );
+}
+
+/** Recent name changes, newest first (own changes in the game and renames in the panel). */
+function NameHistory({
+  entries,
+}: {
+  entries: NonNullable<AdminPlayerDetail["nameHistory"]>;
+}) {
+  return (
+    <div className="mt-5 border-line border-t-2 pt-4">
+      <h3 className="mb-2 font-bold text-sm">Namensverlauf</h3>
+      {entries.length === 0 ? (
+        <p className="text-muted text-sm">
+          Keine Namenswechsel in den letzten 90 Tagen.
+        </p>
+      ) : (
+        <ol className="space-y-1 text-sm">
+          {entries.slice(0, 20).map((entry) => (
+            <li
+              className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
+              key={`${entry.changedAt}-${entry.newName}`}
+            >
+              <When className="text-muted" iso={entry.changedAt} />
+              <span className="flex min-w-0 items-center gap-2">
+                <Truncate className="text-muted" max="max-w-56">
+                  {entry.oldName}
+                </Truncate>
+                <span aria-hidden="true" className="text-muted">
+                  →
+                </span>
+                <span className="sr-only">zu</span>
+                <Truncate className="font-semibold" max="max-w-56">
+                  {entry.newName}
+                </Truncate>
+              </span>
+              {entry.byAdmin ? <Chip tone="muted">durch Admin</Chip> : null}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 }
 
@@ -353,19 +481,27 @@ function Notes({
               className="rounded border-2 border-line bg-bg-deep p-3"
               key={note.id}
             >
-              <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-muted text-xs">
-                <span>
-                  <span className="font-data">
-                    {formatDateTime(note.createdAt)}
-                  </span>{" "}
-                  · {note.authorEmail ?? "(gelöschter Zugang)"}
+              <div className="mb-1 flex items-center justify-between gap-3 text-muted text-xs">
+                <span className="flex min-w-0 items-center gap-2">
+                  <When iso={note.createdAt} />
+                  <span aria-hidden="true">·</span>
+                  <Truncate max="max-w-72">
+                    {note.authorEmail ?? "(gelöschter Zugang)"}
+                  </Truncate>
                 </span>
                 {isAdmin(me) || note.authorId === me.id ? (
-                  <DangerAction
+                  <RowDangerAction
                     action={deletePlayerNote.bind(null, playerId, note.id)}
-                    small
+                    description={
+                      <p className="wrap-break-word line-clamp-3">
+                        {note.text}
+                      </p>
+                    }
+                    icon="trash"
+                    iconOnly
+                    id={`note-delete-${note.id}`}
+                    label="Notiz löschen"
                     submitLabel="Notiz löschen"
-                    trigger="Löschen…"
                   />
                 ) : null}
               </div>

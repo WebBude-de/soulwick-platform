@@ -1,6 +1,6 @@
 # ROADMAP – Soulwick Platform
 
-> **Stand:** 15.10.2026 · **Fokus jetzt: Website zuerst**, davor die Umstellung auf Bun/Turbo/Prisma (P7, P8). Die Pakete P1–P6 entsprechen MP7, MP7b, MP8 und MP9 aus `soulwick/docs/ROADMAP_MULTIPLAYER.md`, hier nur der **Plattform-Teil**. Spielseitige Punkte (GDScript-Client, Gildengebäude, Anzeige im Spiel) bleiben in der Spiel-Roadmap. Das Zielbild Crossplay (Steam, Google Play, App Store) steht in `soulwick/docs/ROADMAP_CROSSPLAY.md` (D-108); die Architektur (Host + eigener Relay, Steam → Android → iOS, Publisher WebBude) ist mit **D-119** entschieden (14.10.2026). Konzept für die Online-Pakete P13–P17: [KONZEPT_ONLINE.md](KONZEPT_ONLINE.md).
+> **Stand:** 03.11.2026 · **Neu: Strang K (Konto und Fortschritt, D-188) mit KF3 → KF8 → KF5 → KF11.** **Fokus davor: Website zuerst**, davor die Umstellung auf Bun/Turbo/Prisma (P7, P8). Die Pakete P1–P6 entsprechen MP7, MP7b, MP8 und MP9 aus `soulwick/docs/ROADMAP.md`, hier nur der **Plattform-Teil**. Spielseitige Punkte (GDScript-Client, Gildengebäude, Anzeige im Spiel) bleiben in der Spiel-Roadmap. Das Zielbild Crossplay (Steam, Google Play, App Store) steht in `soulwick/docs/ROADMAP.md` (D-108); die Architektur (Host + eigener Relay, Publisher WebBude) ist mit **D-119** entschieden (14.10.2026); released wird gemeinsam auf allen Versionen – Browser, Steam, Android und iOS (D-179, ersetzt die Reihenfolge Steam → Android → iOS aus D-119). Konzept für die Online-Pakete P13–P17: [KONZEPT_ONLINE.md](KONZEPT_ONLINE.md).
 > **Abhaken** nur mit Nachweis (Prüfbefehle grün, Datum). Jedes Paket ist für **einen Agenten** geschnitten und nennt seine Dateien; der Koordinator hakt nach Prüfung ab.
 
 ## Überblick und Reihenfolge
@@ -15,13 +15,21 @@
 | **P11** | Konten für Crossplay: Datenbank-Grundlage jetzt, Routen später | **Grundlage fertig (14.10.2026)**, Routen nach CP0/CP1 | P8; Routen erst nach CP0/CP1 |
 | **P12** | Website-Grafiken (Lieferung durch das Projektmitglied) | geplant | – (jederzeit) |
 | **P13** | Relay-Dienst `apps/relay` (Raumcodes, Paket-Weiterleitung) | **fertig (14.10.2026)**, 145/145 Tests | Vertrag `packages/contracts/src/lobby.ts` (zuerst); P8 (Token-Format) |
-| **P14** | Plattform-Anmeldung: Steam echt, Google Play; Game Center später | **API fertig (14.10.2026)**, Tests mit Fake-`fetch`; offen: echter Steam-Login mit eigener AppID (MP10), Google-Login aus „Interner Test“ (CP7), Game Center (iOS) | Vertrag `identity.ts`; eigene Steam-AppID (MP10), Play-Console-Konto (CP7) |
+| **P14** | Plattform-Anmeldung: Steam echt, Google Play; Game Center mit iOS (zum Release, D-179) | **API fertig (14.10.2026)**, Tests mit Fake-`fetch`; offen: echter Steam-Login mit eigener AppID (MP10), Google-Login aus „Interner Test“ (CP7), Game Center (iOS) | Vertrag `identity.ts`; eigene Steam-AppID (MP10), Play-Console-Konto (CP7) |
 | **P15** | Konto verknüpfen und Kontolöschung | Verknüpfen fertig (14.10.2026); **Löschung vollautomatisch (P-026): API fertig (15.10.2026)**, Admin „Löschprotokoll“ fertig (15.10.2026); offen: Website zweistufig (web-dev), `SUPPORT_EMAIL` in Dokploy, Konto-Panel im Spiel (CP1) | P14 (Vertrag `identity.ts`); Regel zum Zusammenführen entschieden (D-122) |
 | **P16** | Versionen und Umgebungen (`minGameVersion`, `protocolVersion`, Umgebungen, URLs im Build) | **API fertig (14.10.2026)** (`/health`, `/public/config`); offen: Dokploy-Doku (Integrator), Haken im Spiel (CP7) | – (vor P13-Abnahme) |
 | **P17** | Relay auf Dokploy (`play.`-Domain, WebSocket über Traefik, Monitoring) | geplant | P13, P2 |
 | **P18** | Admin-API v2: Statistik, Live-Räume (Relay), Moderation | **API, Relay und Admin-Panel fertig (15.10.2026)**, 218/218 Tests; offen: Variablen in Dokploy (Integrator) | P13, P15 |
 | **P19** | Better Auth für Admins und Spieler, Relay-JWT über JWKS (P-027) | **API, Relay und Admin-Panel fertig (15.10.2026)**, 246/246 Tests; offen: Variablen in Dokploy | P8, P13, P14 |
 | **P20** | Gast-Anmeldung je Gerät `POST /auth/device` (P-028) | **API fertig (15.10.2026)**; offen: Spiel-Client (Gast statt Dev-Schlüssel), Variablen in Dokploy prüfen, Hinweis „Konto verknüpfen“ im Spiel (CP1) | P14, P15 (Verknüpfungscode) |
+| **P21** | Bug-Meldungen aus dem Spiel mit Screenshot, Auswertung im Admin-Panel (P-033) | **API fertig (16.10.2026)**; offen: Admin-Seite (admin-dev), Absenden im Spiel (F9), Zusatz Datenschutzerklärung, Variablen in Dokploy | P19 (Sessions), P20 (Gastkonten) |
+| **P22** | Konto-Profil: ein Charakter (Name + Aussehen) je Konto (P-034, D-152) | **API fertig (16.10.2026)**; offen: Profil-Editor im Spiel, Anzeige im Admin-Panel (admin-dev), Namensfilter | P20 |
+| **P23** | Kosmetik im Profil (Plattform-Teil von WK2): Kosmetik von Spielfigur und Flint im Vertrag `PlayerAppearance`, Übertragung über `PATCH /me` | geplant | **WK0** (Spiel-Repo: Aussehen und Rolle von Flint, D-175 OFFEN), P22 |
+| **P24** | Dorf-Schnappschuss (Plattform-Teil von WK6): Dorf mit Deko auf dem Server, Gilde und Freunde schauen es an (nur ansehen) | geplant | WK0, WK5 (Dorf-Deko im Spiel), P4 (Gilden, MP8) |
+| **KF3** | Strang K: Konto-XP und Level am Konto (`POST /me/xp`, `level` in Profil, Gilde, Rangliste, Lobby) | **fertig (18.10.2026)**, 405/405 Tests; offen: Spiel-Client KF4, Admin-Anzeige (admin-dev) | – |
+| **KF8** | Strang K: Cloud-Welten (= CP5): Vertrag, Tabelle, Routen, Sicherungen, Archiv | **fertig (18.10.2026)**, 420/420 Tests, P-038; offen: Spiel-Client KF9, Datenschutzerklärung/Store-Angaben | KF3 |
+| **KF5** | Strang K: Better Auth für Spieler (Benutzername, Magic Link, Google, Apple, Discord, Steam OpenID), Anmeldung hinzufügen, Web-Anmeldung (P-036, P-037, P-039) | **fertig (03.11.2026)**, mit Sicherheitsfix 528/528 Tests, P-039; offen: Mail-Worker und Anbieter-Konten (Projektmitglied), Dokploy-Variablen, Spiel KF6/KF7, Website KF11 | – |
+| **KF11** | Strang K: Anmeldeseiten der Website (DE/EN) | **fertig (03.11.2026)**, Browser-Durchlauf DE/EN gegen eigene API mit Dev-Seed; Valves Knopfbild `steam_signin.webp` übernommen (04.11.2026, sits_01 verlustfrei als WebP), Spiel KF6 fertig (Spiel-PR #16) | KF5 (Routen und Verträge) |
 | P2 | Online gehen (Dokploy) | geplant | P7, P8 (Images auf Bun, Prisma-Migrationen) |
 | P3 | Website fertig (alte Fassung) | offene Punkte gehen in P9, P10, P12 auf | – |
 | P4 | Gilden im Spiel nutzbar | geplant | **MP0** (Spiel-Repo), **CP0** (Fragen 3/4 entschieden, D-119), P13 (Gilden-Räume) |
@@ -62,11 +70,12 @@ Die offenen Punkte sind in **P9** (Seiten, zwei Sprachen), **P10** (Rechtstexte)
 
 ## P4 – Gilden im Spiel nutzbar (MP8, zusammen mit dem Spiel-Repo)
 
-**Wartet ausdrücklich auf** die Multiplayer-Entscheidungen **MP0** (`soulwick/docs/ROADMAP_MULTIPLAYER.md`) und die Crossplay-Entscheidungen **CP0** (`soulwick/docs/ROADMAP_CROSSPLAY.md`): Lobby/Relay ist mit D-119 entschieden, das Konto-Modell ist noch OFFEN. Gilden-Runs laufen über den Relay im Modus `guild`; die Mitgliedschaft prüft der Relay über die API (**P13**, interner Endpunkt).
+**Wartet ausdrücklich auf** die Multiplayer-Entscheidungen **MP0** (`soulwick/docs/ROADMAP.md`) und die Crossplay-Entscheidungen **CP0** (`soulwick/docs/ROADMAP.md`): Lobby/Relay ist mit D-119 entschieden, das Konto-Modell mit D-121 und D-122 (ein Soulwick-Konto mit verknüpften Plattform-Identitäten, Regel zum Zusammenführen). Gilden-Runs laufen über den Relay im Modus `guild`; die Mitgliedschaft prüft der Relay über die API (**P13**, interner Endpunkt).
 
+- [x] *(15.10.2026; Migration `multi_guilds`, `db:verify` grün; `bun test` 306/306, live gegen eigene API 8797 und eigenen Relay 8798 mit Seed-Spielern geprüft)* **Gilden vollständig online (D-147, P-031):** bis zu 5 Gilden je Spieler (TESTWERT), `GET /me/guilds`, Gilden-Routen mit Gilden-ID (`/guilds/:id`, `…/leave`, `…/members/:playerId`, `…/invite-code`, `…/progress`), Rechte Gründer/Offizier/Mitglied, alte `/guilds/me*`-Routen entfernt (`API_VERSION` 1.1.0); Relay lässt in Gilden-Räume nur Mitglieder (`guildIds` im internen Status-Endpunkt, frische Nachfrage bei „kein Mitglied“); Konto verknüpfen und löschen mit mehreren Gilden; Dev-Seed mit zweiter Gilde „Aschenrunde“, Lumen in beiden.
 - [ ] Gilden-Wappen (8 Stück) und Wappen-Auswahl in Verträgen und API.
 - [ ] Gilden-Schmiede: Stufen, Kosten, Wirkung als Vertrag (gleiche Werte wie im Spiel); Kauf aus der Gildenkasse über die API mit Versionsprüfung.
-- [ ] Auszahlung nach Gilden-Run in die Gildenkasse (50-/100-%-Regel), gemeldet durch den Host, geprüft gegen den Run-Bericht.
+- [x] *(15.10.2026; P-032, Tests in `apps/api/test/guilds.test.ts`)* Auszahlung nach Gilden-Run in die Gildenkasse (50-/100-%-Regel), gemeldet durch den Host (`POST /runs` mit `endReason` und `remainingGold`), geprüft gegen den Run-Bericht (Melder muss Mitglied sein, markierte Runs zahlen nichts); Schutz gegen doppelte Meldung über `reportId` (Migration `run_report_id`; gleiche ID → 200 mit gespeichertem Ergebnis, auch bei gleichzeitigen Wiederholungen nur eine Auszahlung).
 - [ ] Spiel-Repo: GDScript-Client (`HTTPRequest`) nach `packages/contracts`; Spiel bleibt offline spielbar.
 
 **Fertig, wenn:** Drei Personen eine Gilde gründen bzw. beitreten, einen Gilden-Run spielen und die Gildenkasse danach für alle gleich ist.
@@ -123,16 +132,16 @@ Die offenen Punkte sind in **P9** (Seiten, zwei Sprachen), **P10** (Rechtstexte)
 
 **Ziel:** Die öffentliche Website wird der aktuelle Fokus: verspielte Landingpage mit Spiel-Sprites und Animationen, eine Seite, die das Spiel erklärt, ein Plattform-Abschnitt (Steam, Google Play, App Store als „geplant“, Hinweis auf Crossplay), Ranglisten und Gildenseiten, Rechtsseiten aus der API. Deutsch **und** Englisch von Anfang an (P-012), alle Bilder als WebP (P-015).
 
-**Agent:** `web-dev`. **Dateien:** `apps/web/**` (`src/app/…`, `src/i18n/*`, `src/proxy.ts` bzw. Middleware, `messages/de/*.json`, `messages/en/*.json`, `src/components/*`, `public/sprites/` erzeugt, `scripts/sprites.ts`, `next.config.ts`, `package.json`, `README.md`). **Nicht:** `apps/web/public/brand/*` (Lieferung P12, README dort bleibt), API, Verträge.
+**Agent:** `web-dev`. **Dateien:** `apps/web/**` (`src/app/…`, `src/i18n/*`, `src/proxy.ts` bzw. Middleware, `messages/de/*.json`, `messages/en/*.json`, `src/components/*`, `public/sprites/` erzeugt, `scripts/sync-sprites.ts`, `next.config.ts`, `package.json`, `README.md`). **Nicht:** `apps/web/public/brand/*` (Lieferung P12, README dort bleibt), API, Verträge.
 
 - [x] *(14.10.2026: Build grün, Cookie/Browsersprache/alte Links per curl und Chrome geprüft)* `next-intl` **ohne Sprache im Pfad** (P-012, Projektmitglied 14.10.2026): englische Pfade `/`, `/leaderboards`, `/guilds/[tag]`, `/imprint`, `/privacy`; Sprache aus Cookie `NEXT_LOCALE` (Umschalter, zusätzlich `localStorage`), sonst Browsersprache, sonst Englisch; alte `/de/...`- und `/en/...`-Links leiten um; Metadaten und Open Graph (`og_image.webp`).
 - [ ] Texte ausschließlich in `messages/{de,en}/*.json` (Namensräume `common`, `home`, `game`, `leaderboards`, `guilds`, `legal`); keine Texte im Code.
 - [ ] Landingpage: Hero mit `logo.webp` und `keyart.webp` (Fallback `hero_player_lantern.webp`, dann das 1×-Logo aus dem Spiel hochskaliert); Abschnitte Spiel in einem Satz, vier Biome (`biome_*.webp`), Dorf, Koop und Gilden („geplant“), Plattformen (Chips `platform_pc`, `platform_mobile`, `platform_crossplay`, keine Store-Badges ohne echte Links), Ranglisten-Teaser; animierte Sprites (Spieler, Schleim, Seelenflamme) als CSS-`steps()`-Animation über die Sprite-Streifen, `image-rendering: pixelated`, `prefers-reduced-motion` beachtet.
 - [x] ~~Spielseite `/de/spiel`~~ **entfällt** (Projektmitglied 14.10.2026: die Website ist ein Teaser, keine Anleitung; die Anker der Landingpage reichen, das Spiel erklärt sich im Spiel). Keine Steuerungs-, Waffen- oder Upgrade-Tabellen auf der Website.
-- [ ] Sprites: Skript `scripts/sprites.ts` kopiert eine feste Liste aus `../soulwick/art/` nach `public/sprites/` als **verlustfreies WebP** (`sharp` nur als devDependency); die erzeugten Dateien werden versioniert, damit der Build ohne Spiel-Repo läuft.
+- [ ] Sprites: Skript `scripts/sync-sprites.ts` kopiert eine feste Liste aus `../soulwick/art/` nach `public/sprites/` als **verlustfreies WebP** (`sharp` nur als devDependency); die erzeugten Dateien werden versioniert, damit der Build ohne Spiel-Repo läuft.
 - [x] *(14.10.2026: Platzhalter und HTML-Darstellung gegen eine Test-API geprüft; echte Texte nach P10 Phase B)* Rechtsseiten lesen `GET /legal/imprint` bzw. `/legal/privacy-policy` und zeigen das HTML der Sprache; bei `status: missing` oder fehlender Sprache ein deutlicher Platzhalter („Text folgt“) statt eines Fehlers; Revalidate wie `apiGet`.
 - [x] *(14.10.2026: im Handoff-Stil, gegen eine Test-API geprüft; Nachprüfung mit echtem Seed nach P8)* Ranglisten und Gildenseiten (`/leaderboards`, `/guilds/[tag]`); API nicht erreichbar → Hinweisbox (wie bisher). `not-found` je Sprache.
-- [ ] Palette und Schrift aus `docs/design/TOKENS.md` (Pixelify Sans für Titel, DM Sans für Fließtext; Herkunft `soulwick/docs/HANDOUT.md`); Layout und Komponenten nach `docs/design/web/HANDOFF_WEB.md` (verbindlich) mit den Mockups in `docs/design/web/`; Konzept der übrigen Seiten in `docs/design/web/KONZEPT_WEB.md`; Spiel-Screens in `soulwick/docs/design/` nur als Inspiration.
+- [ ] Palette und Schrift aus `docs/design/TOKENS.md` (Pixelify Sans für Titel, DM Sans für Fließtext; Herkunft `soulwick/docs/HANDOUT.md`); Erzählung und Seitenaufbau nach `docs/design/web/KONZEPT_WEB.md` (maßgeblich seit 17.10.2026, D-173 bis D-179); `docs/design/web/HANDOFF_WEB.md` und die Mockups in `docs/design/web/` sind abgelöst und nur noch Inspiration für Layout und Pixel-Komponenten; Spiel-Screens in `soulwick/docs/design/` nur als Inspiration.
 
 **Fertig, wenn:** `bun run build` ohne laufende API durchläuft, alle Seiten in beiden Sprachen rendern, der Sprachwechsel auf jeder Seite die passende Gegenseite öffnet, die Sprites animieren, die Rechtsseiten ohne eRecht24-Schlüssel den Platzhalter zeigen und `bun run check`/`typecheck` grün sind.
 
@@ -160,7 +169,7 @@ Die offenen Punkte sind in **P9** (Seiten, zwei Sprachen), **P10** (Rechtstexte)
 
 ## P11 – Konten für Crossplay (Grundlage jetzt, Routen später)
 
-**Ziel:** Vorbereitung für das Zielbild Steam + Google Play + App Store (D-108, `soulwick/docs/ROADMAP_CROSSPLAY.md`): Ein Spieler kann **mehrere Identitäten** haben. Jetzt nur die Datenbank-Grundlage (P-014); Verknüpfungs-Routen, Verknüpfungscodes und Google-/Apple-Prüfung erst nach den Entscheidungen CP0/CP1. Der HTTP-Vertrag für `/auth/dev` und `/auth/steam` bleibt unverändert.
+**Ziel:** Vorbereitung für das Zielbild Steam + Google Play + App Store (D-108, `soulwick/docs/ROADMAP.md`): Ein Spieler kann **mehrere Identitäten** haben. Jetzt nur die Datenbank-Grundlage (P-014); Verknüpfungs-Routen, Verknüpfungscodes und Google-/Apple-Prüfung erst nach den Entscheidungen CP0/CP1. Der HTTP-Vertrag für `/auth/dev` und `/auth/steam` bleibt unverändert.
 
 **Agent:** `api-dev` (kann mit P8 zusammengelegt werden). **Dateien:** `packages/db/prisma/schema.prisma` + Migration, `apps/api/src/services/identities.ts` (neu), `apps/api/src/routes/auth.ts`, `apps/api/src/routes/me.ts`, `apps/api/src/routes/admin/players.ts`, `apps/api/src/scripts/seed-dev.ts`, Tests. **Nicht:** `packages/contracts` (keine neuen Routen).
 
@@ -173,7 +182,7 @@ Die offenen Punkte sind in **P9** (Seiten, zwei Sprachen), **P10** (Rechtstexte)
 
 ## P12 – Website-Grafiken (Lieferung durch das Projektmitglied)
 
-**Wer:** das Projektmitglied mit Claude Design; Briefing `soulwick/docs/SPRITES_V5.md` §8 (ersetzt `SPRITES_V3.md` §6, jetzt WebP). **Ablage:** `apps/web/public/brand/` nach der dortigen README; Dateinamen exakt übernehmen, die Website lädt nach Namen und zeigt bis dahin Platzhalter.
+**Wer:** das Projektmitglied mit Claude Design; Briefing `soulwick/docs/design/sprites/delivered/SPRITES_V5.md` §8 (ersetzt `soulwick/docs/design/sprites/delivered/SPRITES_V3.md` §6, jetzt WebP); neue Website-Grafiken (Flint, Dorf bei Tag, Teilen-Bilder): [design/web/BRIEFING_WEB.md](design/web/BRIEFING_WEB.md). **Ablage:** `apps/web/public/brand/` nach der dortigen README; Dateinamen exakt übernehmen, die Website lädt nach Namen und zeigt bis dahin Platzhalter.
 
 - [ ] `logo.webp` (512×128), `logo_square.webp` (256×256), `keyart.webp` (1920×1080), `og_image.webp` (1200×630), `biome_crypt.webp`, `biome_slime_grotto.webp`, `biome_shadow_realm.webp`, `biome_ember_forge.webp` (je 640×360).
 - [ ] `hero_player_lantern.webp` (256×256) als Hero-Fallback ohne Keyart; `platform_pc.webp`, `platform_mobile.webp`, `platform_crossplay.webp` (je 32×32) für die Plattform-Chips (keine Markenlogos).
@@ -183,7 +192,7 @@ Die offenen Punkte sind in **P9** (Seiten, zwei Sprachen), **P10** (Rechtstexte)
 
 ## P13 – Relay `apps/relay`
 
-**Ziel:** Ein eigener Bun-Dienst mit WebSocket, der Räume mit Raumcode verwaltet und Spielpakete zwischen Host und Clients weiterleitet, ohne sie zu verstehen (D-119, P-016). Protokoll, Raum-Lebenszyklus und Schutz: [KONZEPT_ONLINE.md](KONZEPT_ONLINE.md) §2. Gegenstück im Spiel: `online/relay_peer.gd`, `online/lobby_client.gd` (`soulwick/docs/ROADMAP_CROSSPLAY.md` CP3).
+**Ziel:** Ein eigener Bun-Dienst mit WebSocket, der Räume mit Raumcode verwaltet und Spielpakete zwischen Host und Clients weiterleitet, ohne sie zu verstehen (D-119, P-016). Protokoll, Raum-Lebenszyklus und Schutz: [KONZEPT_ONLINE.md](KONZEPT_ONLINE.md) §2. Gegenstück im Spiel: `online/relay_peer.gd`, `online/lobby_client.gd` (`soulwick/docs/ROADMAP.md` CP3).
 
 **Agent:** zuerst `api-dev` für den Vertrag, dann ein neuer Agent `relay-dev` (Definition in `.claude/agents/` durch den Integrator, Vorschlag) oder `api-dev`. **Dateien:** `packages/contracts/src/lobby.ts` (neu, nur `api-dev`), `packages/contracts/src/index.ts` (Export), `apps/relay/**` (neu: `package.json`, `src/index.ts`, `src/config.ts`, `src/protocol.ts`, `src/rooms.ts`, `src/auth.ts`, `src/limits.ts`, `src/metrics.ts`, `test/*.test.ts`, `Dockerfile`, `.env.example`, `README.md`), `apps/api/src/routes/internal/relay.ts` (neu, interner Status-Endpunkt, nur `api-dev`), `apps/api/src/config.ts` (`RELAY_INTERNAL_KEY`). **Nicht:** Root-`package.json`, `turbo.json` (Integrator, falls der Workspace dort nicht automatisch erfasst wird).
 
@@ -200,7 +209,7 @@ Die offenen Punkte sind in **P9** (Seiten, zwei Sprachen), **P10** (Rechtstexte)
 
 **Fertig, wenn:** `bun test` für den Relay grün ist, zwei WebSocket-Testclients über einen Raum Rahmen austauschen, das Image baut und `/health` antwortet, `bun run check`, `typecheck` und `build` grün sind und der Vertrag in `lobby.ts` vor dem Code stand.
 
-## P14 – Plattform-Anmeldung (Steam echt, Google Play; Game Center später)
+## P14 – Plattform-Anmeldung (Steam echt, Google Play; Game Center mit iOS zum Release)
 
 **Ziel:** Echte Anmeldung je Store, alle mit demselben Spieler-JWT und über `player_identities` (P-014). Abläufe: [KONZEPT_ONLINE.md](KONZEPT_ONLINE.md) §3.2–§3.4. Übernimmt den Rest von P6.
 
@@ -209,7 +218,7 @@ Die offenen Punkte sind in **P9** (Seiten, zwei Sprachen), **P10** (Rechtstexte)
 - [x] *(14.10.2026; Game Center antwortet bis iOS `501 not_implemented`, unkonfigurierte Provider `501 provider_not_configured` statt bisher `not_implemented` bei Steam)* Vertrag `identity.ts`: `POST /auth/google-play` (`serverAuthCode`), später `POST /auth/game-center` (`publicKeyUrl`, `signature`, `salt`, `timestamp`, `playerId`, `bundleId`); Antwort wie `/auth/dev` und `/auth/steam` (Felder nur ergänzen, nichts umbenennen).
 - [x] *(14.10.2026, mit Fake-`fetch` geprüft; `publisherbanned`/`vacbanned` → `403 steam_banned`, Zeitlimit `EXTERNAL_AUTH_TIMEOUT_MS`; Standard `STEAM_TICKET_IDENTITY` jetzt `soulwick` wie im Konzept; echter Test mit eigener AppID offen, MP10)* Steam echt: `AuthenticateUserTicket` mit `STEAM_WEB_API_KEY`, `STEAM_APP_ID`, `STEAM_TICKET_IDENTITY`; `steamid` (bei Familienfreigabe `ownersteamid` beachten) → Identität `steam`; Fehler ohne Details nach außen.
 - [x] *(14.10.2026, mit Fake-`fetch` geprüft; Fehler `401 invalid_google_play_code`, `502 google_play_unavailable`; echter Test aus „Interner Test“ offen, CP7)* Google Play: Server-Auth-Code bei `oauth2.googleapis.com/token` eintauschen (`GOOGLE_PLAY_CLIENT_ID`, `GOOGLE_PLAY_CLIENT_SECRET`, Namen Vorschlag), dann `games/v1/players/me` → `playerId` → Identität `google_play`. **Nie** eine ID vom Gerät übernehmen.
-- [ ] Game Center erst mit iOS (später): Zertifikat nur von Apple-Domains, Signaturprüfung, Zeitfenster für `timestamp`.
+- [ ] Game Center mit der iOS-Version (iOS gehört zum Release, D-179): Zertifikat nur von Apple-Domains, Signaturprüfung, Zeitfenster für `timestamp`.
 - [x] *(14.10.2026: `apps/api/test/platform-auth.test.ts`, 14 Tests; `bun test` gesamt 178/178)* Tests mit injiziertem `fetch` (Erfolg, ungültiges Ticket/Code, Google nicht erreichbar, gesperrter Spieler, bestehende Identität → gleicher Spieler).
 
 **Fertig, wenn:** die Tests grün sind und mit der eigenen AppID (MP10) ein Steam-Login sowie aus der Play-Spur „Interner Test“ ein Google-Login in `development` einen Spieler anlegen bzw. wiederfinden.
@@ -318,9 +327,135 @@ Doku für alle Punkte fertig (14.10.2026) in [infra/DOKPLOY.md](../infra/DOKPLOY
 - [ ] Dokploy: `GUEST_AUTH_ENABLED`, `GUEST_LOGINS_PER_MINUTE`, `GUEST_ACCOUNTS_PER_HOUR` je Umgebung setzen (Standardwerte genügen).
 - [ ] Hinweis im Spiel: „Ohne Verknüpfung geht das Gastkonto mit dem Gerät verloren“ (CP1).
 
+## P21 – Bug-Meldungen aus dem Spiel (P-033)
+
+**Ziel:** Alle Spieler der Beta/Testphase melden Fehler direkt aus dem Spiel: Screenshot mit Markierungen und Strichen, Notiz, Kategorien, Spiel-Kontext. Admins und Moderatoren werten sie im Admin-Panel aus. Entscheidung: P-033; Konzept: [KONZEPT_ONLINE.md](KONZEPT_ONLINE.md) §3.7a.
+**Dateien:** `packages/contracts/src/bug-report.ts` (neu), `admin.ts` (`newBugReports`, Protokoll-Aktionen), `identity.ts` (`bugReportCount`); `packages/db/prisma/schema.prisma` + Migration `bug_reports`; `apps/api/src/routes/bug-reports.ts`, `routes/admin/bug-reports.ts`, `services/{bug-reports,housekeeping}.ts`, `lib/{image,placeholder-png}.ts`, `config.ts`, `index.ts`; Test `apps/api/test/bug-reports.test.ts`; Dev-Seed; Doku.
+
+- [x] *(16.10.2026)* Vertrag `CreateBugReportRequest` / `CreateBugReportResponse`, Admin-Schemas `AdminBugReportQuery`, `AdminBugReportList`, `AdminBugReportDetail`, `UpdateBugReportRequest`, Grenzen `BUG_REPORT_MAX_*`.
+- [x] *(16.10.2026; Migration `20261015221623_bug_reports`, `db:verify` grün, 9 Migrationen, auf die lokale Dev-Datenbank eingespielt)* Tabelle `bug_reports` (Bild als `bytea`, Kaskade mit dem Spieler, `handled_by` → `auth_users`).
+- [x] *(16.10.2026)* `POST /bug-reports`: Bildtyp aus den Magic Bytes, Body-Grenze 2,25 MiB nur hier, Rate-Limits je Spieler und IP (TESTWERT), gesperrt → 403.
+- [x] *(16.10.2026)* Admin: Liste mit Cursor, Filtern und Zählern je Status, Detail, Bild (`Cache-Control: private`), Status setzen (Moderator, Protokoll), Löschen (Admin, Protokoll); `newBugReports` in `GET /admin/stats`; `bugReportCount` in der Lösch-Vorschau; Meldungen wandern beim Zusammenführen mit.
+- [x] *(16.10.2026)* Aufbewahrung 90 Tage (TESTWERT): Aufräumen beim Start und alle 24 h (`services/housekeeping.ts`).
+- [x] *(16.10.2026; `bug-reports.test.ts` 14 Tests; live gegen eigene API auf Port 8797 mit echtem PNG: Upload, Liste mit Cursor, Detail, Bild bytegleich, Status, Löschen, 413 bei 1,7-MB-PNG und 3-MB-Body)* Tests und Live-Prüfung.
+- [x] *(16.10.2026; zweimal hintereinander gegen die lokale Datenbank)* Dev-Seed: 3 Meldungen mit Platzhalter-Screenshots.
+- [ ] Admin-Panel: Seite „Bug-Meldungen“ (Liste mit Status-Reitern, Detail mit Bild und eingezeichneten Markierungen/Strichen, Status setzen, Löschen nur Admin), Kennzahl „neue Bug-Meldungen“ in der Übersicht; Bild serverseitig mit dem Admin-Token holen und durchreichen (admin-dev).
+- [ ] Spiel: „Absenden“ im F9-Werkzeug (Haken in KONZEPT_ONLINE §3.7a; Spiel-Repo).
+- [ ] Datenschutzerklärung: Zusatz „Fehlermeldungen aus dem Spiel“ bei eRecht24 und Store-Angaben (Projektmitglied).
+- [ ] Dokploy: `BUG_REPORTS_PER_HOUR`, `BUG_REPORTS_PER_IP_PER_HOUR`, `BUG_REPORT_RETENTION_DAYS` nur setzen, wenn vom Standard abweichend (Integrator, `infra/DOKPLOY.md`).
+
+## P22 – Konto-Profil statt Spielstand-Name (P-034, D-152)
+
+**Ziel:** Ein Konto hat einen Charakter (Anzeigename + Aussehen); Spielstände sind nur Welten. Entscheidung: P-034 (D-152 im Spiel-Repo); Konzept: [KONZEPT_ONLINE.md](KONZEPT_ONLINE.md) §3.4a.
+**Dateien:** `packages/contracts/src/{common,player,identity,guild,admin}.ts`; `packages/db/prisma/schema.prisma` + Migration `player_profile`; `apps/api/src/routes/{me,auth}.ts`, `routes/admin/players.ts`, `services/{profile,sessions,identities,guilds,account-link,housekeeping}.ts`, `auth/player-plugin.ts`; Test `apps/api/test/profile.test.ts`; Dev-Seed; Doku.
+
+- [x] *(16.10.2026)* Vertrag `PlayerCharacter`, `PlayerAppearance`, `UpdateProfileRequest`; `appearance` in `PlayerSelf`, `GuildMember`, `AdminPlayerDetail` (+ `nameHistory`); `name` bei `/auth/device` und `/auth/dev` optional, `appearance` bei allen Logins optional.
+- [x] *(16.10.2026; `db:verify` grün, 10 Migrationen, lokal eingespielt)* Migration `player_profile`: `players.appearance jsonb`, Tabelle `player_name_changes`.
+- [x] *(16.10.2026)* `PATCH /me` mit Grenze 3 Namenswechsel je 24 h (TESTWERT, `429 name_change_limited`), Admin-Umbenennung ohne Grenze mit Verlauf; Verlauf 90 Tage im Aufräumjob; Zusammenführen nimmt den Verlauf mit.
+- [x] *(16.10.2026; `profile.test.ts` 7 Tests, live gegen eigene API geprüft)* Tests und Live-Prüfung; Dev-Seed mit Figuren für Spieler 1–8.
+- [ ] Spiel: Profil-Editor, Spielstand-Name nicht mehr an die Anmeldung schicken (Haken KONZEPT_ONLINE §3.4a).
+- [ ] Admin-Panel: Figur und Namensverlauf in den Spieler-Details zeigen (admin-dev).
+- [ ] Filter gegen anstößige Namen (Store-Pflicht; Baustein fehlt).
+
+## P23 – Kosmetik im Profil (Plattform-Teil von WK2)
+
+**Ziel:** Kosmetik (Spielfigur: Kopf, Rücken, Lichtfarbe; Flint: Hut, Flammenfarbe) reist wie das Aussehen über das Konto-Profil (`PATCH /me`, P-034), nie über Spielpakete, und ist nur Optik. Das Spiel-Paket WK2 (`soulwick/docs/ROADMAP.md`, Strang W; Konzept `soulwick/docs/KONZEPT.md` §5) braucht diesen Vertrag zuerst. Kaufbare Kosmetik und die serverseitige Besitzprüfung kommen erst mit CP6 (D-176, D-177).
+**Agent:** `api-dev`. **Dateien:** `packages/contracts/src/{common,player,guild}.ts` (`PlayerAppearance` nur ergänzen, abwärtskompatibel), `apps/api/src/routes/me.ts`, `services/profile.ts`, Test `apps/api/test/profile.test.ts`, Dev-Seed; Migration nur, falls `players.appearance` (jsonb) nicht reicht. **Wartet auf** WK0 (Plätze und Teile).
+
+- [ ] Vertrag: Kosmetik-Plätze und erlaubte Teile nach WK0; Profile ohne Kosmetik und ältere Spielversionen bleiben gültig.
+- [ ] `PATCH /me`, Anmelde-Antworten und Gildenmitglieder (`GuildMember.appearance`) tragen die Kosmetik mit.
+- [ ] Tests und Live-Prüfung gegen die lokale API (Profil-Test von WK2).
+
+## P24 – Dorf-Schnappschuss (Plattform-Teil von WK6)
+
+**Ziel:** Ein Spieler legt einen Schnappschuss seines Dorfs (Gebäudestufen, Deko mit Platz und Drehung, Zeitpunkt) auf dem Server ab; Gildenmitglieder und Freunde öffnen ihn und schauen das Dorf an, ohne etwas zu ändern. Danach baut `village-dev` die Spielseite (WK6, `soulwick/docs/ROADMAP.md`). Konzept: `soulwick/docs/KONZEPT.md` §7.
+**Agent:** `api-dev`. **Dateien:** `packages/contracts` (neuer Bereich für den Schnappschuss), `packages/db/prisma/schema.prisma` + Migration, `apps/api/src/routes/`, `services/`, Tests, Dev-Seed. **Wartet auf** WK0 (wer schauen darf, OFFEN; Vorschlag: Gilde und wer den Besuchs-Link bekommt), WK5 (Deko im Spiel) und P4 (Gilden).
+
+- [ ] Vertrag: Format mit Version und Größengrenze (Vorschlag ≤ 16 KB, TESTWERT), keine Freitexte, kein Spielstand, kein Gold.
+- [ ] Tabelle und Routen: eigenen Schnappschuss ablegen und lesen, fremden nur mit Recht lesen; Rate-Limit.
+- [ ] Melden und Ausblenden im Admin-Panel (admin-dev); Löschen mit dem Konto und Mitnehmen beim Zusammenführen.
+- [ ] Datenschutzerklärung um den Dorf-Schnappschuss ergänzen (Projektmitglied, eRecht24).
+
+## P25 – Run-Statistiken online (Wunsch des Projektmitglieds 22.10.2026, Spiel-Repo D-196)
+
+**Ziel:** Mehr von den eigenen Runs online sehen. Inhalt VORGESCHLAGEN, vor dem Bau mit dem Projektmitglied festlegen. **Agent:** `api-dev` (Vertrag und Routen), dann `web-dev` (Seiten). **Wartet auf** KF3b (Rang) und P5 (Ranglisten).
+
+- [ ] Vorschlag festlegen: Spielerseite mit den letzten 20 Runs (tiefster Raum, Biom, Ende, Dauer, Gefahrenstufe, Koop-Mitspieler), Bestwerten, Rang-Verlauf und Lieblingswaffe; Gildenseite mit den Gilden-Runs; nur Anzeigenamen, sichtbar nach Profil-Einstellung.
+- [ ] Vertrag und Route (aus Run-Berichten und XP-Einträgen, nichts Neues vom Spiel, wenn möglich), Tests.
+- [ ] Website-Seiten DE/EN, Datenschutzerklärung prüfen (Projektmitglied).
+
+## Strang K – Konto und Fortschritt (D-188)
+
+**Ziel:** Ein Konto je Mensch mit allen Anmeldungen, Welten in der Cloud mit Mischregeln statt Konfliktdialog und ein Konto-Level, das bei jedem Run sichtbar steigt; alles zum Release auf allen Plattformen (D-188, D-179). Konzept, Feldtabelle und Spiel-Pakete (KF1, KF2, KF4, KF6, KF7, KF9, KF10) stehen im Spiel-Repo: `soulwick/docs/KONZEPT.md` und `soulwick/docs/ROADMAP.md` (Strang K); hier nur der **Plattform-Teil**. Entscheidungen: D-188 (Spiel-Repo), P-036, P-037, P-038.
+**Reihenfolge:** **ein `api-dev` nach dem anderen**, Verträge in `packages/contracts` immer zuerst: **KF3 → KF8 → KF5**, danach **KF11** (`web-dev`). Alle drei `api-dev`-Pakete teilen `packages/contracts`, `packages/db/prisma` und `services/account-link.ts`. Spiel: KF4 nach KF3, KF9 nach KF8, KF6 nach KF5 und KF11.
+
+### KF3 – XP und Level am Konto ✔
+
+**Agent:** `api-dev` (1. von 3). **Dateien:** `packages/contracts/src/xp.ts` (neu), `{common,player,guild,leaderboard,lobby,identity,admin,index}.ts`; `packages/db/prisma/schema.prisma` + Migration `account_xp`; `apps/api/src/services/xp.ts` (neu), `services/{guilds,leaderboard,guild-rooms,relay-status,account-link}.ts`, `routes/me.ts`, `routes/admin/players.ts`, `scripts/seed-dev.ts`; `apps/relay/src/relay.ts`; Tests `apps/api/test/xp.test.ts` (neu), `guild-rooms.test.ts`, `internal-relay.test.ts`, `apps/relay/test/{hello,internal}.test.ts`; Doku. **Prüfung:** `bun run check`, `typecheck`, `test`, `build`, `db:verify`.
+
+- [x] *(18.10.2026)* Vertrag `xp.ts`: Kurve `xpForLevel` / `levelForXp` / `accountLevel` (50·L·(L−1)), `runXp` (Raum 5, Champion 10, Boss 50, Rekord 5 je Raum, Portal 20, erster Run des Tages 25, Koop +20 % abgerundet, Deckel 2 000 je Run; alles TESTWERT), `AddXpRequest` / `AddXpResponse`, `PlayerLevel`. **Wer rechnet:** Das Spiel meldet je Run nur die Zahlen seines eigenen Spielers (Räume, Champions, Bosse, tiefster Raum, Ende, Spielerzahl), der Server rechnet mit `runXp`; Rekord-Bonus und ersten Run des Tages (UTC) leitet er aus den Einträgen des Kontos ab; den Koop-Bonus gibt er nach der gemeldeten Spielerzahl (XP sind gedeckelt und nur Optik, Konzept §3.6).
+- [x] *(18.10.2026; Migration `20261018130548_account_xp`, nur Hinzufügen; `db:verify` grün, 12 Migrationen, Dev-Seed im Wegwerf-Lauf)* `players.xp` (Summe) und Tabelle `xp_entries` (eindeutig je Spieler + Run-ID, Kaskade).
+- [x] *(18.10.2026)* `POST /me/xp`: je Eintrag `credited` / `duplicate` / `flagged` (Plausibilität wie Run-Berichte: `too_fast`, `unknown_game_version`, 0 XP) / `deferred` (über 20 000 XP je UTC-Tag des Hochladens, später erneut senden); `endedAt` aus der Zukunft (> 5 min) = Serverzeit; eine Transaktion mit Zeilensperre auf den Spieler.
+- [x] *(18.10.2026)* `xp`, `level`, `levelStartXp`, `nextLevelXp`, `xpToNextLevel` in `PlayerSelf`; `level` in `GuildMember`, `LeaderboardEntry` (Spieler-Ranglisten; Gilden-Rangliste `null`), `GuildRoom.players`, `RelayPlayerStatus`, Relay `RoomPeer` und `welcome` (Stand bei `hello`, ohne Protokoll-Erhöhung), `RelayRoomPlayer`, `AccountSummary` (`xp`, `level`), `AdminPlayerListItem` / `AdminPlayerDetail` (`xp`, `level`).
+- [x] *(18.10.2026)* Zusammenführen zählt zusammen (gleiche Run-ID einmal), XP > 0 gilt als Fortschritt (kein stilles Zusammenführen, D-188 „leeres Konto“); Löschen löscht die Einträge mit.
+- [x] *(18.10.2026; `xp.test.ts` 10 Tests, Relay 102/102, gesamt 405/405; Seed zweimal hintereinander gegen eine Wegwerf-Datenbank, danach Login als Lumen, `POST /me/xp`, Gilde, Ranglisten geprüft)* Tests und Prüfung; Dev-Seed mit XP für Spieler 1–9.
+- [ ] Spiel KF4: offene Einträge aus `user://progress.cfg` mit `POST /me/xp` hochladen (älteste zuerst, höchstens 50 je Anfrage, `deferred` behalten), `PlayerSelf.xp` übernehmen, Level in Lobby-Platz (`RoomPeer.level`), Gildenliste und Rangliste; GDScript-Spiegel von `xpForLevel`, `levelForXp`, `runXp` (Spiel-Repo, `player-dev`).
+- [ ] Admin-Panel: Level und XP in Spielerliste und Spieler-Details zeigen (`AdminPlayerListItem.xp/level`; admin-dev).
+
+### KF3b – Rang und Konto-Zustand (D-194, D-196)
+
+**Agent:** `api-dev`, Welle 1 der Startaufstellung im Spiel-Repo. **Dateien:** `packages/contracts/src/{xp,player,guild,leaderboard,lobby,index}.ts`, neu `packages/contracts/src/account-state.ts`; `packages/db/prisma/schema.prisma` + Migration; `apps/api/src/routes/me.ts`, neu `services/account-state.ts`, `services/{xp,guilds,leaderboard,guild-rooms,account-link,account-deletion}.ts`; `apps/relay` (nur Rang durchreichen); Tests, Dev-Seed. **Prüfung:** `bun run check`, `typecheck`, `test`, `build`, `db:verify`.
+
+- [x] *(22.10.2026; neu `rank.ts`; Migration `20261022012447_account_state_rank`, nur Hinzufügen)* Vertrag: Gefahrenstufe und Rang als reine Funktionen (`dangerLevel`, `rankForDanger`, Formel wie im Spiel `meta/danger_rank.gd`, KONZEPT §3), `danger` und `rank` in `PlayerSelf`, `GuildMember`, `LeaderboardEntry` (dort `dangerRank`, weil `rank` der Platz ist), `GuildRoom`, Lobby/Relay-Peer, `welcome` und `RelayPlayerStatus` (ohne Protokoll-Erhöhung); letzte 5 Runs aus `xp_entries` (markierte zählen nicht). XP mit Gefahr: `XpEntry.danger` optional (Standard 0), `runXp` + ⌊(Summe + Koop) · 5 % · G⌋ vor dem Deckel, G bis 30 (TESTWERT).
+- [x] *(22.10.2026; `account-state.test.ts` 16 Tests, gesamt 436/436, `db:verify` grün mit 14 Migrationen, Dev-Seed zweimal gegen eine Wegwerf-Datenbank, danach Login als Lumen, `GET`/`PUT /me/state`, `POST /me/xp` mit `danger`, Gilde und Rangliste geprüft)* Konto-Zustand `GET`/`PUT /me/state` (neu `account-state.ts`, Tabelle `account_states`): Talente, ausgerüstete Zauber, Gesehen-Merker; Talente und Zauber „zuletzt geändert gewinnt“ (Zeitstempel gekappt), Gesehen-Merker Vereinigung; Größengrenze, Prüfung „Punkte ≤ Level − 1“; Zusammenführen und Löschen.
+- [ ] Spiel KF4 holt und schreibt den Zustand (Spiel-Repo, `player-dev`).
+
+### WEB1 – Namen auf der Website (Spiel-Repo D-196, korrigiert durch D-198)
+
+**Agent:** `web-dev`. **Stand D-198 (22.10.2026):** Der Docht-Begleiter und das Maskottchen heißen **Flint**, die Standard-Spielfigur (Code-ID `wick`) heißt **Wick** (Englisch und Deutsch). **Dateien:** `apps/web/src/**` außer `app/[locale]/login/**`, `apps/web/messages/{de,en}/*.json`, `apps/web/content/news/**`. **Prüfung:** `bun run check`, `typecheck`, `build`.
+
+- [x] *(22.10.2026)* Erste Fassung nach D-196 (Figur „Flint“, Maskottchen „Wick“) – durch D-198 überholt.
+- [x] *(22.10.2026; `biome check apps/web`, `typecheck`, `build` grün, Startseite, 404 und News auf Port 3100 in EN und DE geprüft)* Nach D-198: Maskottchen und Begleiter überall „Flint“, die vier Figuren „Wick, Ember, Moss, Frost“ (DE: Wick, Glut, Moos, Frost); Newsbeiträge und Alt-Texte mit.
+
+### KF8 – Cloud-Welten (= CP5) ✔
+
+**Agent:** `api-dev` (2. von 3), nach KF3. **Dateien:** `packages/contracts/src/world.ts` (neu), `identity.ts` (`AccountSummary`), `index.ts`; `packages/db/prisma/schema.prisma` + Migration; `apps/api/src/routes/me.ts` (oder neu `routes/worlds.ts`), neu `services/worlds.ts`, `services/{account-link,account-deletion,housekeeping}.ts`, `config.ts`; Tests, Dev-Seed, Doku. **Prüfung:** `bun run check`, `typecheck`, `test` (Versionskonflikt, Größe, Grenze 3 Welten, Zeitstempel-Kappung, Sicherung wiederherstellen, Archiv, Zusammenführen, Löschen), `db:verify`.
+
+- [x] *(18.10.2026, P-038)* Vertrag `world.ts`: `GET /me/worlds` (aktiv und Archiv), `GET` / `PUT` / `DELETE /me/worlds/:worldId` mit `revision` (`baseRevision` oder `If-Match`, `ETag`), `409 revision_conflict` samt Server-Stand, Blob als JSON je ConfigFile-Abschnitt (≤ 64 KB, Format ≥ v5, Welt-ID und `meta.version` geprüft, `[cloud]` verworfen), Zusammenfassung (Name, Rekord, Schmiede, Spielzeit, zuletzt gespielt), höchstens 3 aktive Welten, Rate-Limit `WORLD_WRITES_PER_HOUR` (alles TESTWERT). **Wer mischt:** das Spiel (KF9), der Server nie.
+- [x] *(18.10.2026; Migration `20261018133235_cloud_worlds`, nur Hinzufügen; `db:verify` grün, 13 Migrationen, Dev-Seed im Wegwerf-Lauf)* Tabellen `cloud_worlds` und `cloud_world_backups`, Sicherungen und Archiv 30 Tage, Aufräumen im Housekeeping; `last_played` aus der Zukunft (> 5 min) auf Serverzeit.
+- [x] *(18.10.2026)* Sicherungen (`discarded`: Server- oder lokaler Stand) und Archiv auflisten und wiederherstellen (`…/backups/:id/restore` als neuer Stand mit Serverzeit, `…/unarchive`; voll → `409 world_limit_reached` oder `archiveWorldId`).
+- [x] *(18.10.2026)* Zusammenführen (gleiche Welt-ID → zuletzt gespielter Stand bleibt, der andere als Sicherung mit `pendingMerge` zum Einmischen im Spiel, sonst freie Plätze, Rest ins Archiv) und Löschen mit dem Konto; „leeres Konto“ um Cloud-Welten über 5 Minuten Spielzeit ergänzt (`AccountSummary.worlds`).
+- [x] *(18.10.2026; `worlds.test.ts` 15 Tests: Versionskonflikt, Größe, Grenze 3 Welten, Zeitstempel-Kappung, Sicherung wiederherstellen, Archiv, Zusammenführen, Löschen, Rate-Limit; gesamt 420/420; Dev-Seed zweimal gegen eine Wegwerf-Datenbank, danach Login als Lumen, Liste, `PUT` mit `If-Match`, `409`, Sicherungen, `unarchive`, CORS-Vorabfrage geprüft)* Tests, Dev-Seed (3 Welten für Lumen), Doku.
+- [ ] Spiel KF9: Spielstand v5 (`[world] id`, `[cloud]`), `meta/save_merge.gd`, `online/cloud_save.gd` gegen diesen Vertrag (Spiel-Repo, `village-dev`).
+- [ ] Inhalt ist unzuverlässig: speist nie Ranglisten, Gildenkasse oder Käufe (so gebaut); Datenschutzerklärung und Store-Angaben ergänzen (Projektmitglied).
+- [ ] Dokploy: `WORLD_WRITES_PER_HOUR` nur setzen, wenn vom Standard abweichend (Integrator, `infra/DOKPLOY.md`).
+
+### KF5 – Better Auth für Spieler (P-036, P-037, P-039) ✔
+
+**Agent:** `api-dev` (3. von 3), nach KF8. **Dateien:** `packages/contracts/src/{identity,player}.ts`; `packages/db/prisma/schema.prisma` + Migration (Enum `identity_provider`, `player_identities.auth_account_id`, ggf. Benutzername); `apps/api/src/auth/{auth,player-plugin}.ts`, `routes/{auth,me}.ts`, `services/{identities,account-link,account-deletion,sessions}.ts`, neu Mail-Adapter in `lib/`, `config.ts`, `apps/api/.env.example`, README; Tests, Doku. **Prüfung:** `bun run check`, `typecheck`, `test` (je Anbieter mit Fake-`fetch`: Nachweis falsch, Identität vergeben, Zusammenführen, Sperre, Rate-Limit, kein Verknüpfen über E-Mail), `db:verify`.
+
+- [x] *(18.10.2026, Projektmitglied)* P-037 entschieden: Variante (a), `player_identities` als einzige Liste, `auth_accounts` nur Geheimnisse, E-Mail nur in `auth_users.email` (Admin und Spieler nicht mit derselben E-Mail).
+- [x] *(03.11.2026; Migration `20261103204231_player_auth`, nur Hinzufügen: Enum `identity_provider` + `password`/`email`/`google`/`apple`/`discord`, `player_identities.auth_account_id`, `auth_accounts.client_id`, Tabellen `web_login_requests`, `oauth_token_revocations`; `db:verify` grün, 15 Migrationen; Vertrag neu `login.ts`)* Benutzername/Passwort, Magic Link mit Mail-Adapter (`cloudflare` = eigener Worker, `log` lokal; kein Nodemailer), Google, Apple, Discord, Steam OpenID 2.0 auf die `steam`-Identität; nichts wird über die E-Mail verknüpft. Umgesetzt als Soulwick-Services auf den Better-Auth-Tabellen und -Sitzungen statt der Plugins `username`/`magicLink`/`socialProviders` (Begründung P-039).
+- [x] *(03.11.2026; `web-login.test.ts` 13, `magic-link.test.ts` 7, `add-login.test.ts` 5 Tests)* „Anmeldung hinzufügen“ mit Sitzung und Nachweis (`POST /me/logins`, `PUT /me/logins/password`, Web-Anmeldung mit `intent: link`); Web-Anmeldung aus dem Spiel (`POST /auth/web-login`, `/poll`, Seite `/login/<code>`, Bestätigen des Zusammenführens nur im Browser); Sign in with Apple nativ (`POST /auth/apple`).
+- [x] *(03.11.2026; `apple-game-center.test.ts` 8, `password-login.test.ts` 5 Tests, P-037-Prüfung `test/auth-integrity.ts` nach jedem Ablauf)* „Leeres Konto“ nach D-188 (Gilde, Runs, XP, Cloud-Welten; Zusammenführen nimmt `auth_accounts` und E-Mail mit); Apple-Token-Widerruf beim Löschen und Trennen (Warteschlange, Housekeeping wiederholt); Game-Center-Prüfung (P14); Rate-Limits je IP, Benutzername und Adresse.
+- [x] *(03.11.2026; gesamt 507/507 Tests, live gegen eigene API auf Port 3152 mit Dev-Seed: Passwort-Login als Lumen, Web-Anmeldung mit Magic Link `sign_in` und `link`, Abholen genau einmal, `PUT /me/logins/password`, Browser-Ablauf ohne Anbieter-Konfiguration)* Neue Variablen in `apps/api/.env.example` und README; Dev-Seed: Lumen mit Benutzername `lumen` und `lumen@soulwick.test`.
+- [x] *(03.11.2026; Migration `20261103212512_web_login_confirm`, nur Hinzufügen; `web-login-security.test.ts` 9 Tests je Angriff, `apple-game-center.test.ts` 12, gesamt 528/528; PoC der Prüfung schlägt jetzt fehl)* Sicherheitsfix nach unabhängiger Prüfung (Nachtrag P-039): Bestätigung im Browser mit dem Spiel-Code (`POST /auth/web-login/confirm`, deckt auch Aufnehmen und Zusammenführen ab), Browser-Geheimnis `#k=`, Magic-Link-Mail „anderes Gerät“, Game Center mit fester Adresse und DigiCert-Kette, Apple-Nonce vom Server, Rate-Limits auf Seite und Passwort-Setzen, `TRUSTED_PROXY_CIDRS`, Dev-Seed-Passwort nur lokal.
+- [x] *(03.11.2026; Migration `20261103215225_web_login_claim`, nur Hinzufügen; `web-login-security.test.ts` 17 Tests, gesamt siehe Bericht; die 3 PoCs der zweiten Prüfung schlagen fehl)* Zweite Sicherheitsprüfung (Nachtrag 2 zu P-039): `k` einmal gegen `browserToken` einlösen, OAuth-Start als Formular-Post, Kontodaten nur für den beweisenden Browser, Race beim Bestätigen, Magic-Link-Deckel und Versand nach der Antwort, signierte Steam-Felder.
+- [ ] Dokploy: neue Variablen je Umgebung (`WEB_URL`, OAuth-Clients, Apple-Schlüssel, `STEAM_OPENID_ENABLED`, `GAME_CENTER_BUNDLE_IDS`, `MAIL_*`, `TRUSTED_PROXY_CIDRS`) in `infra/DOKPLOY.md` (Integrator).
+- [ ] Mail-Worker in Cloudflare (Vertrag in `apps/api/README.md`, „Anmeldung für Spieler“) und Absender-Domain einrichten; Anbieter-Konten bei Google, Apple (Services ID, Key), Discord anlegen und Weiterleitungs-URIs `https://api.playsoulwick.com/auth/oauth/<provider>/callback` eintragen (Projektmitglied).
+- [ ] Datenschutzerklärung und Store-Angaben um E-Mail-Anmeldung, Social-Logins und Mailversand ergänzen (Projektmitglied, eRecht24).
+
+### KF11 – Anmeldeseiten der Website ✔
+
+**Agent:** `web-dev`, nach KF5. **Dateien:** `apps/web/src/app/[locale]/login/**`, `apps/web/messages/{de,en}/*.json`. **Prüfung:** `bun run check`, `typecheck`, `build`, Browser-Durchlauf gegen die lokale API.
+
+- [x] *(03.11.2026; `apps/web/src/components/login/provider-buttons.tsx`)* Magic Link, Google, Apple, Discord, Steam; Markenknöpfe nach den Regeln der Anbieter (Google hell mit Roboto Medium, Apple weiß, Discord Blurple, „Sign in through Steam“ in jeder Sprache unverändert; Valves Knopfbild wird übernommen, sobald `public/brand/login/steam_signin.webp` liegt). Benutzername + Passwort bleibt im Spiel (`POST /auth/password`), die Web-Anmeldung hat dafür keinen Weg.
+- [x] *(03.11.2026; `bun run check`, `typecheck`, `build`, `bun test apps/web` 78/78; Browser-Durchlauf headless und stumm gegen eigene API auf Port 3152 mit Wegwerf-DB und Dev-Seed, DE und EN, 1440 und 390 px: Code-Seite mit `#k=`, Magic Link, Vorschau, Code-Eingabe falsch/richtig, Abholen im Spiel genau einmal, Zusammenführen mit `bothHaveProgress`, Sperre mit Grund und Ende, Fehlerseiten, ohne Schlüssel, Link zweimal geöffnet, Anbieter-Formular → 303, `Referrer-Policy: no-referrer`; nach der zweiten KF5-Sicherheitsprüfung wiederholt, gesamt 542/542 Tests)* `/login/<code>` (`#k=` per Inline-Skript vor dem ersten Paint weg, einmal gegen ein Browser-Token getauscht, httpOnly-Cookie `sw_login_<code>`, Anbieter als Formular-POST, Bestätigung mit dem Code aus dem Spiel), `/login/magic`, `/login?error=`, Erfolgsseite „Fertig! Zurück ins Spiel“ (DE/EN); neue Web-Variablen `API_PUBLIC_URL`, `TRUST_CLOUDFLARE`, `TRUSTED_PROXY_HOPS` (Besucher-IP wie die API).
+- [x] *(03.11.2026)* Fehlende Routen oder Felder gemeldet (Bericht KF11): keine offenen; Wünsche siehe Bericht.
+
 ## Später
 
-- KI-Wunschbosse „Traumweber“ (Server-Teil laut `soulwick/docs/ROADMAP_KI_BOSS.md`).
+- KI-Wunschbosse „Traumweber“ (Server-Teil laut `soulwick/docs/ROADMAP.md`).
 - Rate-Limit über mehrere API-Container (z. B. Redis), falls nötig.
-- Crossplay: Relay, Anmeldung, Verknüpfung und Versionen sind jetzt P13–P17; Cloud-Save (CP5) und Käufe (CP6, Geschäftsmodell OFFEN) bleiben später: `soulwick/docs/ROADMAP_CROSSPLAY.md`.
-- Relay je Region (Raumcode mit Regions-Präfix, CP0 Frage 10, OFFEN); dedizierter Godot-Server als Container-Pool (`soulwick/docs/ROADMAP_CROSSPLAY.md` „Dedizierter Server (später)“).
+- Crossplay: Relay, Anmeldung, Verknüpfung und Versionen sind jetzt P13–P17; Cloud-Save (CP5) gehört seit D-188 zum Release (KF8, Strang K); Käufe (CP6; Geschäftsmodell entschieden in D-176, serverseitige Prüfung D-177, Preise OFFEN) bleiben später: `soulwick/docs/ROADMAP.md`.
+- Relay je Region (Raumcode mit Regions-Präfix, CP0 Frage 10, OFFEN); dedizierter Godot-Server als Container-Pool (`soulwick/docs/ROADMAP.md` „Dedizierter Server (später)“).

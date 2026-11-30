@@ -36,11 +36,13 @@ Reihenfolge einhalten; jeder Schritt verweist auf den Abschnitt mit den Details.
 
 ### A. Vorbereitung (einmalig)
 
-- [ ] **Code auf GitHub:** Das Repo `WebBude-de/soulwick-platform` (privat) enthält den Stand. Commit und
-  Push macht das Projektmitglied selbst (Agenten pushen nicht). Vorher `git status` prüfen: Es darf
-  **keine** `.env.local`, `.env.dev` oder `.env.prod` dabei sein (nur `.env.example`; `.gitignore` deckt das ab).
-- [ ] **Branch für `development` festlegen:** vorerst `feature/platform-foundation` (der einzige Branch
-  mit Code). Später, sobald `main` existiert, auf `main` umstellen (Application → Provider → Branch).
+- [ ] **Code auf GitHub:** Das Repo `WebBude-de/soulwick-platform` ist **öffentlich** (Code GPL-3.0,
+  Inhalte nach [LICENSE-ASSETS.md](../LICENSE-ASSETS.md)) und enthält den Stand. Commit und Push macht
+  das Projektmitglied selbst (Agenten pushen nicht). Vorher `git status` prüfen: Es darf **keine**
+  `.env`, `.env.dev` oder `.env.prod` und kein Schlüssel dabei sein (nur `.env.example`;
+  `.gitignore` deckt die `.env*`-Dateien ab).
+- [ ] **Branch für `development` festlegen:** `dev` (Application → Provider → Branch); `production`
+  baut aus dem Branch `production` (§10).
 - [ ] **Dokploy mit GitHub verbinden:** *Settings → Git → GitHub → Create GitHub App*, die App für die
   Organisation **`WebBude-de`** installieren und Zugriff auf `soulwick-platform` geben.
 - [ ] **Cloudflare-Ursprungszertifikat** (§2): in Cloudflare erzeugen und in Dokploy unter
@@ -105,6 +107,9 @@ Reihenfolge einhalten; jeder Schritt verweist auf den Abschnitt mit den Details.
 ### E. Mit einem Freund spielen
 
 - [ ] Test-Build exportieren und weitergeben (§12).
+- [ ] **Während des Testabends nichts deployen**, was den Relay neu startet (§6 „Relay nicht während
+  einer Spielrunde neu starten“): Relay-Auto-Deploy aus bzw. Watch Paths gesetzt, keine Pushes auf den
+  Deploy-Branch, die `apps/relay/**` oder `packages/contracts/src/lobby.ts` ändern.
 - [ ] Beide starten den Build: Hauptmenü unten rechts „v0.9.0 dev“ und „Online bereit“.
 - [ ] Raum im Gildengebäude erstellen, Raumcode schicken, beitreten, Run starten.
 - [ ] Danach: Admin-Panel → „Live-Räume“ bzw. Relay-`/metrics` ansehen (Bytes/s, §11).
@@ -113,7 +118,7 @@ Reihenfolge einhalten; jeder Schritt verweist auf den Abschnitt mit den Details.
 
 ## 1. Überblick
 
-- **`development`** baut vorerst aus `feature/platform-foundation`, später aus `main` (Auto Deploy).
+- **`development`** baut aus dem Branch `dev` (Auto Deploy).
   Spielwiese für Test-Builds des Spiels (Freunde-Builds, später Steam-Beta-Branch und Play „Interner
   Test“) und für die Admin-Schulung.
 - **`production`** baut aus dem Branch `production`. Auf diesen Branch wird **nie direkt committet**, er
@@ -123,11 +128,12 @@ Reihenfolge einhalten; jeder Schritt verweist auf den Abschnitt mit den Details.
 
 ### Welche Umgebung nutzt das Spiel?
 
-Das Spiel wählt Dev oder Prod **beim Export**, nicht im laufenden Spiel (P-018; Code im Spiel-Repo,
-derzeit im Worktree `soulwick-mp`: `online/online_config.gd`, `online/environment.cfg`):
+Das Spiel wählt Dev oder Prod **beim Export**, nicht im laufenden Spiel (P-018; Code im Spiel-Repo
+`soulwick`: `online/online_config.gd`, `online/environment.cfg`; Details in `soulwick/docs/MULTIPLAYER.md`):
 
 1. **Editor:** Der Godot-Editor (und jeder Start mit der Editor-EXE) nutzt immer `local` =
-   `http://localhost:8787` und `ws://localhost:8790/v1`, also `bun dev` aus diesem Repo.
+   `http://localhost:3102` und `ws://localhost:3103/v1`, also `bun dev` aus diesem Repo (lokale Ports
+   nach P-035; die Container-Ports oben bleiben).
 2. **Exportierter Build:** Die Umgebung kommt aus dem Feature-Tag `env_development` bzw.
    `env_production` der Export-Vorlage, sonst aus `online/environment.cfg` (`[build] env="development"`
    oder `"production"`), sonst `development`. Das Skript `tools/export_build.ps1 -Env …` schreibt die
@@ -186,12 +192,21 @@ und `*.playsoulwick.com`, nicht für `*.dev.playsoulwick.com`. Deshalb `api-dev`
   `X-Forwarded-For` (`TRUST_PROXY=true`). Ohne das teilten sich alle Spieler das Limit eines
   Cloudflare-Knotens.
 - **WebSocket:** Cloudflare leitet WebSockets weiter (*Netzwerk → WebSockets* an, Standard). Eine
-  Verbindung ohne Daten trennt Cloudflare nach 100 s; der Relay sendet alle 15 s einen Herzschlag,
-  das hält sie offen. Cloudflare kann Verbindungen bei eigenen Wartungen trennen; das Spiel verbindet
-  dann neu.
+  Verbindung ohne Daten trennt Cloudflare nach 100 s; der Relay sendet alle 15 s einen Ping und das
+  Spiel alle 20 s einen eigenen `ping` (der Relay antwortet `pong`), das hält sie in beide Richtungen
+  offen (geprüft: 130 s ohne Spielpakete). Cloudflare kann Verbindungen bei eigenen Wartungen trennen;
+  das Spiel beendet die Sitzung dann mit „Verbindung verloren“ (ein automatisches Wiederverbinden gibt
+  es noch nicht).
 - **Direkter Zugriff:** Wer die VPS-IP kennt, kann Cloudflare umgehen und `CF-Connecting-IP` selbst
   setzen. Für die Testphase in Ordnung; später die Ports 80/443 per Firewall nur für die
   Cloudflare-Adressbereiche öffnen.
+- **Empfehlung `TRUSTED_PROXY_CIDRS` (API, KF5-Sicherheitsfix, P-039):** Die API glaubt den
+  Weiterleitungs-Headern nur, wenn die Verbindung von einer dieser Adressen kommt. Leer = jede
+  Gegenstelle (bisheriges Verhalten). Eintragen: das Subnetz des Docker-Netzes, über das Traefik die API
+  erreicht (`docker network inspect dokploy-network` → `Subnet`, z. B. `10.0.1.0/24`). Das sperrt
+  Anfragen aus, die nicht über Traefik kommen; gegen den direkten Zugriff auf die VPS-IP an Traefik
+  vorbei hilft erst die Firewall oben (oder Traefiks `forwardedHeaders.trustedIPs` mit den
+  Cloudflare-Bereichen).
 
 ## 3. Geheimnisse
 
@@ -221,7 +236,7 @@ mehr; vorhandene Einträge in Dokploy dürfen weg.
 
 | Vorlage | Lokal | Dokploy (Kopie liegt lokal, gitignored) |
 | --- | --- | --- |
-| `.env.example` (Wurzel) | `.env.local` (gemeinsame Werte) | Variablen der Umgebung: `.env.dev` → `development`, `.env.prod` → `production` |
+| `.env.example` (Wurzel) | `.env` (gemeinsame Werte) | Variablen der Umgebung: `.env.dev` → `development`, `.env.prod` → `production` |
 | `apps/api/.env.example` | `apps/api/.env.local` | `soulwick-api` → **Environment**: `apps/api/.env.dev` bzw. `.env.prod` |
 | `apps/relay/.env.example` | `apps/relay/.env.local` | `soulwick-relay` → **Environment**: `apps/relay/.env.dev` bzw. `.env.prod` |
 | `apps/web/.env.example` | `apps/web/.env.local` | `soulwick-web` → **Environment**: `apps/web/.env.dev` bzw. `.env.prod` |
@@ -232,9 +247,10 @@ Die Dateien `.env.dev` und `.env.prod` sind deine lokale Kopie dessen, was in Do
 Variablen der Umgebung, `apps/<app>/` = Environment des Services mit `${{environment.NAME}}`. Ändert
 sich etwas in Dokploy, die Kopie mitziehen (und umgekehrt).
 
-- Alle Variablen sind **Laufzeit-Variablen**, keine Build-Args: Web und Admin lesen `API_URL` nur
-  serverseitig, nichts davon landet im Browser-Bundle. Geänderte Variablen wirken erst nach einem neuen
-  **Deploy** des Services.
+- Alle Variablen sind **Laufzeit-Variablen**: Web und Admin lesen `API_URL` nur serverseitig, nichts davon
+  landet im Browser-Bundle. Geänderte Variablen wirken erst nach einem neuen **Deploy** des Services. Einziges
+  Build-Argument ist das optionale `LIVE_FEATURES` von `soulwick-web` (Standard `false`, nur für die vorab
+  gebauten Neuigkeiten; unten bei `soulwick-web`).
 - `NODE_ENV` **nicht** setzen: Die Images setzen `production` selbst, auch in der Umgebung `development`.
 - Gemeinsame Werte stehen einmal in den **Variablen der Umgebung**; jeder Service holt sie ausdrücklich
   mit `${{environment.NAME}}` (Dokploy reicht sie nicht automatisch durch). Kennt deine Dokploy-Version
@@ -265,6 +281,7 @@ je Umgebung ein eigener.
 ```dotenv
 WEB_URL=https://dev.playsoulwick.com
 ADMIN_URL=https://admin-dev.playsoulwick.com
+GAME_URL=https://game-dev.playsoulwick.com
 API_PUBLIC_URL=https://api-dev.playsoulwick.com
 RELAY_PUBLIC_URL=wss://play-dev.playsoulwick.com
 API_INTERNAL_URL=http://soulwick-api-dev:8787
@@ -283,6 +300,7 @@ SUPPORT_EMAIL=
 ```dotenv
 WEB_URL=https://playsoulwick.com
 ADMIN_URL=https://admin.playsoulwick.com
+GAME_URL=https://game.playsoulwick.com
 API_PUBLIC_URL=https://api.playsoulwick.com
 RELAY_PUBLIC_URL=wss://play.playsoulwick.com
 API_INTERNAL_URL=http://soulwick-api-prod:8787
@@ -333,8 +351,35 @@ GOOGLE_PLAY_CLIENT_ID=
 GOOGLE_PLAY_CLIENT_SECRET=
 EXTERNAL_AUTH_TIMEOUT_MS=8000
 
-CORS_ORIGINS=${{environment.WEB_URL}},${{environment.ADMIN_URL}}
+# Spieler-Anmeldung (KF5, P-039): ohne Werte ist der jeweilige Anbieter aus (`/public/config` → loginMethods).
+# WEB_URL = Website (Seiten /login/<code>, /login/magic); in production nur https.
+WEB_URL=${{environment.WEB_URL}}
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+DISCORD_CLIENT_ID=
+DISCORD_CLIENT_SECRET=
+APPLE_CLIENT_ID=
+APPLE_APP_BUNDLE_ID=
+APPLE_TEAM_ID=
+APPLE_KEY_ID=
+APPLE_PRIVATE_KEY=
+STEAM_OPENID_ENABLED=false
+GAME_CENTER_BUNDLE_IDS=
+# Magic Link: off | cloudflare (log nur lokal, in production abgelehnt)
+MAIL_ADAPTER=off
+MAIL_FROM=
+MAIL_CLOUDFLARE_URL=
+MAIL_CLOUDFLARE_KEY=
+# Rate-Limits der Anmeldung (TESTWERTE)
+LOGIN_ATTEMPTS_PER_MINUTE=20
+PASSWORD_FAILURES_PER_USERNAME=10
+MAGIC_LINKS_PER_HOUR=10
+MAGIC_LINKS_PER_ADDRESS_PER_HOUR=3
+
+CORS_ORIGINS=${{environment.WEB_URL}},${{environment.ADMIN_URL}},${{environment.GAME_URL}}
 TRUST_PROXY=true
+# Nur diese Gegenstellen dürfen CF-Connecting-IP/X-Forwarded-For setzen (Docker-Netz von Traefik, siehe §2)
+TRUSTED_PROXY_CIDRS=
 # Rate-Limits (TESTWERTE)
 RATE_LIMIT_PER_MINUTE=120
 LINK_ATTEMPTS_PER_MINUTE=10
@@ -369,6 +414,11 @@ DEFAULT_ADMIN_PASSWORD=<langes-passwort-min-12-zeichen>
 
 - **Steam:** `STEAM_WEB_API_KEY` ist der Publisher-Schlüssel (Steamworks → Users & Permissions → Manage
   Groups), nie ein Benutzer-Schlüssel; `STEAM_APP_ID` ist die eigene AppID (MP10).
+- **Spieler-Anmeldung (KF5):** Weiterleitungs-URI je Anbieter `<API_PUBLIC_URL>/auth/oauth/<provider>/callback`
+  (`google`, `apple`, `discord`, `steam`). Google: OAuth-Client „Webanwendung“, nur Scope `openid`. Discord:
+  App mit Scope `identify`. Apple: Services ID (Return-URL wie oben), Key `.p8` als `APPLE_PRIVATE_KEY`,
+  Team- und Key-ID, Bundle-ID der iOS-App. Magic Link braucht den Cloudflare-Mail-Worker (Vertrag in
+  `apps/api/README.md`) und eine Absender-Domain mit SPF/DKIM.
 - **Google Play:** Client-ID und -Secret aus Play Console → Play Games Services → Konfiguration →
   Anmeldedaten (Typ „Game server“).
 - **eRecht24 (P-025):** `ERECHT24_API_KEY` ist der Projekt-Schlüssel aus dem eRecht24-Projekt-Manager,
@@ -415,21 +465,50 @@ Gildenräume antworten mit `api_unavailable`.
 
 ```dotenv
 API_URL=${{environment.API_INTERNAL_URL}}
+# Öffentliche API-Adresse für die Anmeldeknöpfe auf /login/<code> (Formular-POST im Browser, KF11)
+API_PUBLIC_URL=${{environment.API_PUBLIC_URL}}
+# Besucher-IP für die Per-IP-Grenzen der API: Domain läuft über den Cloudflare-Proxy, davor nur Traefik
+TRUST_CLOUDFLARE=true
+TRUSTED_PROXY_HOPS=1
 SITE_URL=${{environment.WEB_URL}}
-# Online-Teile (Ranglisten, Gildenseiten, Ranglisten-Teaser), je Umgebung verschieden:
+# Live-Funktionen (Spielen/Installieren, Ranglisten, Gildenseiten), je Umgebung verschieden:
 #   development: LIVE_FEATURES=true
-#   production:  LIVE_FEATURES=false   (Teaser, solange der Online-Teil nicht live ist)
+#   production:  LIVE_FEATURES=false   (bis zum Release, D-179)
 LIVE_FEATURES=<true|false>
 ```
 
-- **`LIVE_FEATURES`** (Stand 15.10.2026): in `development` `true` (oder weglassen, Standard ist `true`),
-  in `production` **`false`**, solange der Online-Teil nicht live ist. Mit `false` ist die Website ein
-  reiner Teaser: `/leaderboards` und `/guilds/<TAG>` antworten mit 404, Ranglisten-Teaser, Header-Knopf
-  und Navigationslinks dazu verschwinden, die Sitemap listet die Ranglisten nicht, und die Website ruft
-  keine Ranglisten-API auf. Konto-Löschung (`/delete-account`), Impressum und Datenschutz bleiben. Die
-  Variable wird zur Laufzeit gelesen (kein `NEXT_PUBLIC_`): Umschalten = Wert ändern und den Service neu
-  starten, kein Neubau. Jeder andere Wert als leer, `true`, `1`, `on`, `yes` gilt als aus.
-- **Produktion vorerst:** Für den Teaser braucht `production` nur `soulwick-web`, `soulwick-api` und
+- **`LIVE_FEATURES`** (Stand 17.10.2026, D-179): in `development` `true` (oder weglassen, Standard ist
+  `true`), in `production` **`false`** bis zum Release. `false` schaltet nur die Live-Funktionen ab:
+  Spielen und Installieren der Browser-Version (zeigen „zum Release“), `/leaderboards` und `/guilds/<TAG>`
+  (404, keine Ranglisten-API, nicht in der Sitemap) und die Downloads auf `/open-source`. Die Texte
+  beschreiben in beiden Modi den Release-Stand des Spiels; Navigation, `/delete-account`, Impressum und
+  Datenschutz bleiben. Gelesen zur Laufzeit (kein `NEXT_PUBLIC_`): Wert ändern, Service neu starten, kein
+  Neubau; Seiten pro Anfrage folgen sofort. Ausnahme Neuigkeiten (`/news`, `/news/<slug>`): Docker baut sie
+  vorab im sicheren Vor-Release-Stand `LIVE_FEATURES=false` (Kopfzeile ohne Links auf abgeschaltete
+  Seiten); der laufende Server rendert sie frühestens 5 Minuten nach dem Bauen mit der nächsten Anfrage im
+  Hintergrund neu (`revalidate` 300 s; diese Anfrage bekommt noch die alte Seite) und übernimmt dann
+  `LIVE_FEATURES` und `GAME_URL` der Laufzeit, ebenfalls ohne Neubau. Bis dahin kann ihre Kopfzeile noch
+  den Build-Stand zeigen. Das Build-Argument `LIVE_FEATURES` ist optional (Standard `false`) und in Dokploy
+  nicht nötig. Jeder andere Wert als leer, `true`, `1`, `on`, `yes` gilt als aus.
+- **`API_PUBLIC_URL`** (KF11): Die Knöpfe für Google, Apple, Discord und Steam auf `/login/<code>` sind
+  Formulare, die der Browser per POST an `<API_PUBLIC_URL>/auth/oauth/<anbieter>/start` schickt (die API
+  setzt dort ihr Bindungs-Cookie und leitet mit 303 zum Anbieter). `API_URL` ist die interne Adresse und
+  taugt dafür nicht; fehlt `API_PUBLIC_URL`, nimmt die Website `API_URL` (nur lokal richtig). Alle übrigen
+  Aufrufe der Anmeldeseiten (Schlüssel eintauschen, Stand lesen, Magic Link, Bestätigen) laufen
+  serverseitig über `API_URL`. Die Seiten unter `/login` senden `Referrer-Policy: no-referrer`, sind
+  `noindex` und setzen genau ein Cookie: `sw_login_<code>` (httpOnly, Pfad `/login`, läuft mit der
+  Anfrage ab) mit dem Browser-Token der laufenden Anmeldung.
+- **`TRUST_CLOUDFLARE`, `TRUSTED_PROXY_HOPS`** (KF5-Sicherheitsprüfung): Die Website reicht die Adresse
+  des Besuchers als `X-Forwarded-For` an die API weiter (Per-IP-Grenzen von Anmeldung, Magic Link und
+  Konto löschen). Mit `TRUST_CLOUDFLARE=true` zählt `CF-Connecting-IP` (nur bei orange Wolke setzen),
+  sonst der Eintrag in `X-Forwarded-For`, den der äußerste vertrauenswürdige Proxy angehängt hat
+  (`TRUSTED_PROXY_HOPS`, Traefik = 1); weiter links stehende Einträge kann der Besucher fälschen. Damit die
+  API der Website glaubt, muss deren Docker-Netz in `TRUSTED_PROXY_CIDRS` der API stehen (oben).
+- **`GAME_URL`** wirkt nur mit `LIVE_FEATURES=true` (Abschnitt „Web-Spiel“ unten).
+- **Store- und Social-Media-Links** sind keine Variablen, sondern versionierte Dateien der Website:
+  `apps/web/content/stores.json` (`steam`, `google_play`, `app_store`) und `apps/web/content/social.json`;
+  nur ausgefüllte erscheinen.
+- **Produktion vorerst:** Vor dem Release braucht `production` nur `soulwick-web`, `soulwick-api` und
   `soulwick-postgres` (die API liefert Rechtstexte und `SUPPORT_EMAIL` für `/delete-account`).
   `soulwick-relay` und `soulwick-admin` werden in `production` erst mit dem Online-Teil angelegt.
 - Liefert die API keinen Rechtstext (eRecht24-Schlüssel fehlen, API nicht erreichbar), zeigt die Website
@@ -479,25 +558,45 @@ unterscheiden sich.
 | Einstellung | Wert |
 | --- | --- |
 | Provider | GitHub (App der Organisation `WebBude-de`), Repository `soulwick-platform` |
-| Branch | `development`: vorerst `feature/platform-foundation`, später `main`; `production`: `production` |
+| Branch | `development`: `dev`; `production`: `production` |
 | Build Type | Dockerfile |
 | Dockerfile Path | `apps/api/Dockerfile`, `apps/relay/Dockerfile`, `apps/web/Dockerfile`, `apps/admin/Dockerfile` |
 | Docker Context Path | **`.`** (Repo-Wurzel). Ohne Angabe nimmt Dokploy den Ordner des Dockerfiles, dann fehlen `bun.lock`, die Workspace-Dateien und `packages/*`. Jede App hat eine eigene `apps/<app>/Dockerfile.dockerignore`. |
 | Container Port (Domain) | API `8787`, Relay `8790`, Web `3000`, Admin `3001`; HTTPS an, Certificate Provider None (Cloudflare-Ursprungszertifikat, §2) |
 | Replicas | **genau 1** (API und Relay zwingend, Gründe unten) |
-| Auto Deploy | an, mit Watch Paths (unten) |
+| Auto Deploy | API, Web, Admin: an, mit Watch Paths (unten). **Relay: aus** (manuell deployen, siehe unten) |
 
-**Watch Paths**, damit nur betroffene Apps neu bauen:
+**Watch Paths**, damit nur betroffene Apps neu bauen (*Application → General → Watch Paths*; ohne
+Einträge baut Dokploy bei **jedem** Push auf den Branch jede Application neu, auch den Relay):
 
 | Service | Watch Paths |
 | --- | --- |
 | api | `apps/api/**`, `packages/contracts/**`, `packages/db/**`, `packages/config/**`, Root-Dateien |
-| relay | `apps/relay/**`, `packages/contracts/**`, Root-Dateien |
+| relay | nur falls Auto Deploy doch an ist: `apps/relay/**`, `packages/contracts/src/lobby.ts` (keine Root-Dateien) |
 | web | `apps/web/**`, `packages/contracts/**`, Root-Dateien |
 | admin | `apps/admin/**`, `packages/contracts/**`, Root-Dateien |
 
 Root-Dateien (in jedem Dockerfile kopiert, für `bun install --frozen-lockfile`): `package.json`,
 `bun.lock`, `bunfig.toml`, `apps/*/package.json`, `packages/*/package.json`.
+
+**Relay nicht während einer Spielrunde neu starten.** Jedes Deploy des Relays beendet alle Räume
+(sie liegen nur im Speicher). Beim ersten Online-Test (15.10.2026) flogen Host und Freund mitten im
+Run raus: Der Push um 21:41:23 (nur Website) baute den Relay mit, 30 s später meldete das Spiel
+`Relay connection closed (-1 )`. Deshalb:
+
+- **Relay-Auto-Deploy aus** (beide Umgebungen). Deployt wird von Hand (*Deploy*-Knopf), wenn sich
+  `apps/relay/**` oder das Relay-Protokoll (`packages/contracts/src/lobby.ts`, `PROTOCOL_VERSION`)
+  geändert hat, und nur, wenn gerade niemand spielt (Admin-Panel → „Live-Räume“ leer bzw.
+  `/health` meldet `"rooms":0`). Änderungen an anderen Apps, am Lockfile oder an anderen Verträgen
+  brauchen keinen neuen Relay: Das Image enthält seinen eigenen Stand von `packages/contracts`.
+- Soll Auto Deploy doch an sein, dann nur mit den engen Watch Paths oben. Root-Dateien gehören dort
+  bewusst **nicht** hinein: Ein neues Paket für Website oder Admin ändert `bun.lock` und würde sonst
+  den Relay neu starten.
+- Gilt auch für Pushes auf `main`, solange `development` aus `main` baut.
+- **Prüfen, ob ein Deploy schuld war:** *soulwick-relay → Deployments* (Zeitpunkt) mit der Uhrzeit
+  des Abbruchs vergleichen; im Relay-Log stehen beim Stoppen `signal` und `shutdown` (mit Räumen und
+  Spielern), beim Start `listening`; `GET /metrics` zeigt `uptimeSeconds`. Im `godot.log` der Spieler
+  steht `RelayPeer: connection to room … lost at <Uhrzeit>: close <code> …`.
 
 In `production` zusätzlich die Domain `www.playsoulwick.com` mit Weiterleitung auf `playsoulwick.com`.
 Alle Container laufen ohne root (`bun` bzw. `node`). Image-Größen zuletzt lokal: API ca. 390 MB,
@@ -523,8 +622,18 @@ Admin ca. 412 MB, Relay ca. 326 MB.
   `GET /metrics` (nur mit Header `x-relay-key`).
 - **Genau 1 Replica:** Räume liegen nur im Speicher. Ein Neustart (auch jedes Deploy) schließt alle
   Räume; für die Spieler wirkt das wie ein Host-Abbruch, der Einzelspieler bleibt spielbar. Deploys des
-  Relays deshalb nicht während einer Spielrunde.
-- Beim Stoppen schließt der Relay offene Räume mit `shutdown` (SIGTERM), `/health` antwortet dabei 503.
+  Relays deshalb nicht während einer Spielrunde (§6 oben: Auto Deploy aus).
+- Beim Stoppen (SIGTERM) schreibt der Relay `signal` und `shutdown` ins Log, schließt offene Räume mit
+  `shutdown` (das Spiel zeigt „Der Raum-Server startet neu“) und die Verbindungen mit 1001; `/health`
+  antwortet dabei 503. Kommt beim Spiel trotzdem nur ein Abbruch ohne Close-Frame an (`close -1`,
+  „Verbindung verloren“), hat der Weg Docker/Traefik/Cloudflare die Verbindung schon vorher gekappt;
+  so war es beim ersten Test. Ob Dokploy den alten Container erst nach dem Stopp vom Netz nimmt, ist
+  noch nicht geprüft.
+- **Verbindungsabbrüche lesen:** Jede geschlossene Verbindung steht als `connection_close` im Log mit
+  `code` (1000 normal, 1001 Relay stoppt, 1006 abgerissen, 4000 Herzschlag-Timeout nach 30 s Stille,
+  4008 Rate-Limit, 4010 zu langsamer Empfänger), `room`, `peerId` (1 = Host), `silentMs` (Stille vor dem
+  Ende: ≈ 30000 = toter Link, ≈ 0 = aktive Verbindung gekappt) und `maxFrameIn` (größtes Paket; im
+  Testlauf bis zum ersten Boss höchstens 462 Byte bei rund 5 KB/s je Host).
 - **WebSocket über Traefik:** Traefik reicht den Upgrade ohne Zusatz-Labels durch; die normale Domain mit
   HTTPS genügt. Der Relay schickt alle 15 s einen Ping, die Verbindung ist also nie lange still. Bricht
   eine Verbindung trotzdem nach festen Zeiten ab (z. B. genau 60 s oder 180 s), die `respondingTimeouts`
@@ -568,7 +677,8 @@ Raum.
 ### `soulwick-web` und `soulwick-admin`
 
 - Next.js standalone auf `node:24-slim`; Bun nur im Build-Stage für `bun install`. Der Build braucht
-  weder die API noch eRecht24; Seiten mit API-Daten rendern bei Aufruf.
+  weder die API noch eRecht24; Seiten mit API-Daten rendern bei Aufruf. Vorab gebaut werden nur die
+  Neuigkeiten der Website (`apps/web/src/app/[locale]/news/`, mit `LIVE_FEATURES=false`, §4).
 - Beide rufen die API **serverseitig** über die interne Adresse (`API_URL` = `API_INTERNAL_URL`) auf,
   nie aus dem Browser.
 
@@ -611,6 +721,10 @@ NODE_ENV=development DEFAULT_ADMIN_PASSWORD="<eigenes-langes-passwort>" bun apps
 Das legt zusätzlich `admin@soulwick.local` und `moderator@soulwick.local` an (vorhandene Zugänge bleiben
 unverändert). Auf einem öffentlichen Server **immer** ein eigenes `DEFAULT_ADMIN_PASSWORD` mitgeben, nie den
 lokalen Standard `soulwick-admin-local`.
+Der Testspieler „Lumen“ bekommt seinen Passwort-Login (`lumen`) auf dem Server nur mit
+`DEV_PLAYER_PASSWORD="<eigenes-langes-passwort>"` (mind. 12 Zeichen); ohne die Variable legt der Seed
+außerhalb einer lokalen Datenbank keinen Passwort-Login an (das lokale `soulwick-player-local` gilt nur
+für `localhost`).
 Der Seed verweigert `NODE_ENV=production`; in `production` nie ausführen.
 
 Danach Web und Admin prüfen: Admin-Login, Ranglisten, `/delete-account`, `/imprint` und `/privacy`
@@ -657,7 +771,8 @@ geändert hat), Zugänge ausgeschiedener Personen deaktivieren.
 1. **Lokal prüfen:** `bun run check`, `bun run typecheck`, `bun test`, `bun run build` müssen grün sein,
    bei Schemaänderungen zusätzlich `bun run db:verify`; bei Dockerfile-Änderungen das Image einzeln
    bauen (`docker build -f apps/<app>/Dockerfile .`).
-2. **development:** Jeder Push auf den Dev-Branch deployt automatisch die betroffenen Apps (Watch Paths).
+2. **development:** Jeder Push auf den Dev-Branch deployt automatisch die betroffenen Apps (Watch Paths;
+   den Relay von Hand und nur, wenn niemand spielt, §6).
    Danach `https://api-dev.playsoulwick.com/health`, Relay-`/health`, Admin-Login und Ranglisten prüfen;
    bei Vertragsänderungen den Test-Build des Spiels dagegen laufen lassen.
 3. **production:** den Branch `production` nur vorspulen, nie direkt darauf committen:
@@ -678,8 +793,11 @@ geändert hat), Zugänge ausgeschiedener Personen deaktivieren.
 
 ## 11. Betrieb und Monitoring
 
-- **Logs:** API und Relay schreiben JSON-Zeilen auf stdout (Anfragen, Fehler, Räume; der Relay **ohne**
-  Paketinhalte), in Dokploy unter **Logs**.
+- **Logs:** API und Relay schreiben in `production` JSON-Zeilen auf stdout (Anfragen, Fehler, Räume;
+  der Relay **ohne** Paketinhalte), in Dokploy unter **Logs**; Log-Dateien gibt es im Container nicht
+  (`LOG_DIR` leer lassen). Stufen: Anfragen mit 4xx und abgelehnte Relay-Verbindungen als `warn`, 5xx
+  als `error`; zur Fehlersuche kurz `LOG_LEVEL=debug` setzen (Relay: Typ jeder Steuer-Nachricht).
+  `LOG_FORMAT` nicht setzen (Standard `json`).
 - **Health:** `GET /health` von API (503 bei Datenbankfehler) und Relay (503 beim Herunterfahren) von
   außen überwachen, z. B. mit einem Uptime-Dienst im Minutentakt.
 - **Relay-Metriken:** `GET /metrics` mit `x-relay-key` liefert Räume, Spieler, Bytes/s ein und aus,
@@ -698,8 +816,10 @@ geändert hat), Zugänge ausgeschiedener Personen deaktivieren.
 
 ## 12. Test-Build an einen Freund geben
 
-Gebaut wird im **Spiel-Repo** (derzeit im Worktree `soulwick-mp`, Branch `feature/multiplayer`, weil
-`online/` nur dort liegt). Details: dortige `docs/MULTIPLAYER.md` §3d.
+Gebaut wird im **Spiel-Repo** `soulwick` (`online/online_config.gd`, `online/environment.cfg`). Jeder
+Push auf dessen Branch `dev` baut die Test-Builds gegen die Test-Server automatisch und veröffentlicht
+sie als Vorabversion `v<version>-dev.<Lauf>` auf GitHub (`soulwick/docs/RELEASE.md`); von Hand geht
+es so wie unten. Details: `soulwick/docs/MULTIPLAYER.md` §3d.
 
 1. Einmalig die **Export-Vorlagen** für Godot 4.7.2 installieren (Editor → *Editor → Export-Vorlagen
    verwalten* → *Herunterladen und installieren*). Das Skript bricht sonst vor dem Export ab.
@@ -725,7 +845,9 @@ Gebaut wird im **Spiel-Repo** (derzeit im Worktree `soulwick-mp`, Branch `featur
 6. Im Dorf ins **Gildengebäude**: Der Host wählt **Raum erstellen** und schickt den 6-stelligen
    **Raumcode**, der Freund gibt ihn ein und wählt **Raum beitreten**; der Host drückt **Starten**.
    Keine Portfreigabe, kein VPN.
-7. Rückmeldung: Lag, Abbrüche mit Uhrzeit, `godot.log` aus `%APPDATA%\Godot\app_userdata\Soulwick\logs\`.
+7. Rückmeldung: Lag, Abbrüche mit Uhrzeit, `godot.log` aus `%APPDATA%\Godot\app_userdata\Soulwick\logs\`
+   (Godot behält nur die letzten 5 Logs: direkt nach dem Abend sichern). Ein Abbruch steht dort als
+   `RelayPeer: connection to room … lost at …` mit Close-Code und Grund.
 
 ## 13. Produktion später einrichten
 
@@ -744,3 +866,19 @@ für Produktion mit `-Env production`.
 - Ein Relay je Umgebung für alle Regionen; Relays je Region sind später vorgesehen (ROADMAP „Später“).
 - Diese Anleitung ist noch nicht auf dem Server erprobt; Abweichungen beim ersten Einrichten hier
   nachtragen.
+
+## Web-Spiel (soulwick-game)
+
+Das Spiel läuft zusätzlich als Browser-Version auf eigener Subdomain: `https://game-dev.playsoulwick.com`
+(development) bzw. `https://game.playsoulwick.com` (production). Aufbau, Deploy und Installierbarkeit
+beschreibt `soulwick/docs/WEB_BUILD.md` im Spiel-Repo. Die Adresse steht zentral als `GAME_URL` in den
+Variablen der Umgebung (`.env.dev` / `.env.prod`); die Services lesen sie von dort:
+
+- **`soulwick-web` → Environment:** `GAME_URL=${{environment.GAME_URL}}` (development); production
+  bleibt `GAME_URL=` leer bis zum Release (D-179), dann ebenfalls `${{environment.GAME_URL}}` zusammen
+  mit `LIVE_FEATURES=true` (leer oder `LIVE_FEATURES=false` = Knöpfe zeigen „zum Release“).
+  Laufzeit-Variable: Die Website zeigt dann „Im Browser spielen“ und „Web-App installieren“
+  (`GAME_URL?install`) in Hero und Handy-Menü; nach dem Ändern neu deployen.
+- **`soulwick-api` → Environment:** `CORS_ORIGINS=${{environment.WEB_URL}},${{environment.ADMIN_URL}},${{environment.GAME_URL}}`
+  (schon in `apps/api/.env.dev` / `.env.prod`), weil das Spiel im Browser die API direkt aufruft.
+  Ohne den Eintrag geht im Browser nur Einzelspieler. Gilt in production auch vor der Freischaltung.

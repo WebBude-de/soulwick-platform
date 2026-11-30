@@ -15,7 +15,7 @@ Gegenstück im Spiel: `online/relay_peer.gd` (`MultiplayerPeerExtension` auf `We
 ```bash
 bun install                                   # im Repo-Wurzelordner
 cp apps/relay/.env.example apps/relay/.env.local   # API_INTERNAL_URL und RELAY_INTERNAL_KEY kommen aus der Wurzel-.env.local
-bun run dev:relay                             # ws://localhost:8790/v1, http://localhost:8790/health
+bun run dev:relay                             # ws://localhost:3103/v1, http://localhost:3103/health
 bun run --cwd apps/relay dev --sim-latency=120 --sim-loss=5   # schlechtes Netz simulieren (nur lokal)
 ```
 
@@ -23,11 +23,13 @@ bun run --cwd apps/relay dev --sim-latency=120 --sim-loss=5   # schlechtes Netz 
 der Relay die öffentlichen Schlüssel der Spieler-JWTs (`/auth/jwks`, P-027) und fragt Sperr- und
 Gildenstatus. Ohne `RELAY_INTERNAL_KEY` (oder wenn die API nicht antwortet) funktionieren Schnelle Spiele
 weiter, Gildenräume antworten `api_unavailable`; ohne je geladene Schlüssel wird jedes `hello` mit
-`unauthorized` abgelehnt. Handy per USB: `adb reverse tcp:8790 tcp:8790`.
+`unauthorized` abgelehnt. In einen Gildenraum darf, wer die Gilde in `guildIds` des Status hat (mehrere
+Gilden je Spieler, D-147/P-031; ältere APIs: `guildId`); sagt die zwischengespeicherte Antwort „kein
+Mitglied“, fragt der Relay vor `not_guild_member` einmal frisch nach. Handy per USB: `adb reverse tcp:3103 tcp:3103`.
 
 ## Protokoll (Kurzfassung für den GDScript-Client)
 
-**Verbindung:** `ws://localhost:8790/v1` (lokal), `wss://play.playsoulwick.com/v1` bzw.
+**Verbindung:** `ws://localhost:3103/v1` (lokal), `wss://play.playsoulwick.com/v1` bzw.
 `wss://play-dev.playsoulwick.com/v1` (Vorschlag P-018). Das Token steht nicht in der URL.
 
 **Token (P-027):** `hello.token` ist das kurzlebige JWT aus `GET /auth/token` der API (mit dem
@@ -59,8 +61,9 @@ neuen Verbindung ein frisches JWT holen; eine laufende Verbindung bleibt bestehe
 `frame_too_large`, `internal`, `room_not_started` (`end_run` ohne laufenden Run).
 
 **Close-Codes:** 1001 Neustart (`shutdown`), 4000 Zeitüberschreitung (Herzschlag/untätig),
-4001 `unauthorized`/`hello_required`, 4003 `banned`, 4006 `version_mismatch`, 4008 wiederholt `rate_limited`,
-4010 Empfänger zu langsam.
+4001 `unauthorized`/`hello_required`, 4003 `banned`, 4006 `version_mismatch`, 4008 `rate_limited` (wiederholt bei unzuverlässigen Paketen, sofort bei einem
+zuverlässigen über dem Limit), 4010 Empfänger zu langsam (Rückstau länger als
+`SLOW_CONSUMER_GRACE_SECONDS` über `MAX_BUFFERED_BYTES`).
 
 **Spielpakete** sind Binärrahmen, 10 Byte Kopf, Little Endian, danach das Godot-Paket unverändert:
 
@@ -83,7 +86,11 @@ Beitritt nur mit gleicher `gameVersion` wie der Host und nur in der Lobby (vor `
 ein Raum in der Lobby schließt nach 10 Minuten ohne `start` (Uhr startet bei `create` und bei jedem `end_run`
 neu). Ein Raum kann beliebig viele Runs nacheinander haben; vom Host entfernte Spieler bleiben für den ganzen
 Raum gesperrt. Alte Clients, die nie `end_run` senden, verhalten sich wie bisher (ein Run je Raum).
-Der Relay pingt alle 15 s (WebSocket-Ping, Godot antwortet automatisch) und trennt nach 30 s Stille.
+Der Relay pingt alle 15 s (WebSocket-Ping, Godot antwortet automatisch) und trennt nach 30 s Stille
+(Close 4000); jede Nachricht und jedes Spielpaket zählt als Lebenszeichen. Das Spiel schickt nach
+`welcome` zusätzlich alle 20 s einen eigenen `ping` (misst die Laufzeit, hält Cloudflare und Traefik
+beschäftigt) und gibt die Verbindung selbst nach 50 s ohne Daten auf. Das Relay-JWT wird nur bei
+`hello` geprüft: Sein Ablauf (15 min) beendet keine laufende Verbindung.
 
 ## HTTP
 
@@ -104,7 +111,7 @@ Die `/internal/*`-Endpunkte brauchen keine neue `PROTOCOL_VERSION` (nur der Grun
 
 | Variable | Pflicht | Standard | Bedeutung |
 | --- | --- | --- | --- |
-| `RELAY_PORT` (oder `PORT`) | nein | `8790` | Port |
+| `RELAY_PORT` (oder `PORT`) | nein | `3103` | Port (das Docker-Image setzt 8790) |
 | `PROTOCOL_VERSION` | nein | `1` | Nur Clients mit genau dieser Version (P16) |
 | `API_INTERNAL_URL` | ja | – | Interne Adresse der API, z. B. `http://soulwick-api:8787`: JWKS der Spieler-JWTs und Sperr-/Gildenstatus |
 | `JWKS_URL` | nein | `<API_INTERNAL_URL>/auth/jwks` | Andere Adresse der öffentlichen Schlüssel |
@@ -113,15 +120,17 @@ Die `/internal/*`-Endpunkte brauchen keine neue `PROTOCOL_VERSION` (nur der Grun
 | `STATUS_CACHE_SECONDS` | nein | `30` | TESTWERT: Antworten der API werden so lange wiederverwendet |
 | `CLIENT_ROUTING` | nein | `host_only` | `host_only` oder `any` (Entscheidung mit MP2) |
 | `MAX_FRAME_BYTES` | nein | `65536` | TESTWERT: größter Rahmen (Kopf + Paket) |
-| `MAX_MESSAGES_PER_SECOND` / `MAX_BYTES_PER_SECOND` | nein | `1000` / `1048576` | TESTWERTE je Verbindung (Puffer für 2 s) |
+| `MAX_MESSAGES_PER_SECOND` / `MAX_BYTES_PER_SECOND` | nein | `1000` / `1048576` | TESTWERTE je Verbindung (Puffer für 2 s); darüber werden unzuverlässige Pakete verworfen, ein zuverlässiges trennt sofort (4008 `rate_limited`) |
 | `RATE_LIMIT_STRIKES` | nein | `5` | Limit-Hinweise (höchstens 1/s), danach Verbindungsende |
 | `MAX_CONNECTIONS_PER_IP_PER_MINUTE` | nein | `30` | TESTWERT |
-| `MAX_BUFFERED_BYTES` | nein | `1048576` | Rückstau je Empfänger: unzuverlässige Pakete werden verworfen, bei zuverlässigen wird getrennt |
+| `MAX_BUFFERED_BYTES` | nein | `4194304` | TESTWERT: Rückstau je Empfänger; darüber werden unzuverlässige Pakete verworfen, zuverlässige weiter eingereiht |
+| `SLOW_CONSUMER_GRACE_SECONDS` | nein | `5` | TESTWERT: bleibt der Rückstau so lange über `MAX_BUFFERED_BYTES`, wird der Empfänger getrennt (4010 `slow_consumer`); `0` = sofort |
 | `ROOM_IDLE_MINUTES` / `IDLE_MINUTES` | nein | `10` / `10` | TESTWERTE: Raum ohne Start / Verbindung ohne Raum |
 | `HELLO_TIMEOUT_SECONDS` | nein | `5` | TESTWERT |
 | `HEARTBEAT_INTERVAL_SECONDS` / `HEARTBEAT_TIMEOUT_SECONDS` | nein | `15` / `30` | TESTWERTE |
 | `TRUST_PROXY` | nein | `true` | Client-IP aus `X-Forwarded-For` (hinter Traefik) |
-| `LOG_LEVEL` | nein | `info` | `info`, `error`, `silent`; JSON-Zeilen ohne Paketinhalte |
+| `LOG_LEVEL` | nein | `info` | `debug`, `info`, `warn`, `error`, `silent`; nie Paketinhalte oder Tokens. `debug` zeigt den Typ jeder Steuer-Nachricht (`message`), `warn` abgelehnte Verbindungen (`connection_rejected`, `client_error` mit Trennung), `rate_limited`, `slow_consumer` |
+| `LOG_FORMAT` / `LOG_DIR` / `LOG_RETENTION_DAYS` | nein | `pretty` (`production`: `json`) / lokal `<repo>/logs` (`production`: keine) / `7` | wie bei der API (`apps/api/README.md`); Dateien unter `<LOG_DIR>/relay/<YYYY-MM-DD>/` |
 | `RELAY_SIM_LATENCY_MS` / `RELAY_SIM_LOSS` | nein | `0` / `0` | Nur lokal (in `production` ignoriert): Verzögerung je Paket, Verlust in Prozent nur für unzuverlässige Pakete; auch als `--sim-latency=…`, `--sim-loss=…` |
 
 ## Befehle
@@ -132,8 +141,15 @@ Die `/internal/*`-Endpunkte brauchen keine neue `PROTOCOL_VERSION` (nur der Grun
 | `bun test apps/relay` | Tests (Protokoll, Räume, Anmeldung, Weiterleitung, Limits, Ende-zu-Ende mit echten WebSockets) |
 | `bun run --filter @soulwick/relay typecheck` | TypeScript prüfen |
 | `docker build -f apps/relay/Dockerfile -t soulwick-relay .` | Image bauen (Kontext = Repo-Wurzel) |
-| `docker run --rm -p 8790:8790 -e API_INTERNAL_URL=http://host.docker.internal:8787 soulwick-relay` | Image starten, `/health` prüfen |
+| `docker run --rm -p 3103:8790 -e API_INTERNAL_URL=http://host.docker.internal:3102 soulwick-relay` | Image starten, `/health` prüfen |
 
 **Betrieb:** genau **eine** Replica je Umgebung (Räume im Speicher). Ein Neustart schließt alle Räume
 (`room_closed` mit `shutdown`, dann Close 1001); das Spiel behandelt das wie einen Host-Abbruch.
+Deshalb den Relay nicht automatisch bei jedem Push deployen (`infra/DOKPLOY.md` §6). Im Log: `signal`
+und `shutdown` beim Stoppen; `connection_close` je Verbindung mit `code`, `room`, `peerId`, `silentMs`
+(Stille vor dem Ende), `maxFrameIn` (größtes Paket) und den Spitzen je Sekunde
+`peakMessagesInPerSecond`, `peakBytesInPerSecond`, `peakMessagesOutPerSecond`, `peakBytesOutPerSecond`;
+`slow_consumer` mit `buffered` und `overMs` (so lange über der Grenze); `rate_limited` mit `reliable: true`,
+wenn ein zuverlässiges Paket die Trennung auslöste. `/metrics`
+meldet zusätzlich `maxFrameIn`.
 Dokploy-Einrichtung: ROADMAP P17.

@@ -5,6 +5,11 @@ import {
   PLAYER_JWKS_PATH,
   PROTOCOL_VERSION,
 } from "@soulwick/contracts";
+import {
+  DEFAULT_LOG_RETENTION_DAYS,
+  LOG_FORMATS,
+  LOG_THRESHOLDS,
+} from "@soulwick/logger";
 import { z } from "zod";
 
 const TRAILING_SLASHES = /\/+$/;
@@ -22,7 +27,7 @@ const ConfigSchema = z
       .enum(["development", "production", "test"])
       .default("development"),
     /** 0 = random free port (tests). */
-    RELAY_PORT: z.coerce.number().int().min(0).max(65_535).default(8790),
+    RELAY_PORT: z.coerce.number().int().min(0).max(65_535).default(3103),
     /** "::" = dual stack (IPv6 and IPv4), so `ws://localhost` works for clients that resolve ::1 first. */
     RELAY_HOST: z.string().default("::"),
 
@@ -61,8 +66,16 @@ const ConfigSchema = z
     RATE_LIMIT_STRIKES: int(1, 5),
     /** TESTWERT: new WebSocket connections per client IP and minute. */
     MAX_CONNECTIONS_PER_IP_PER_MINUTE: int(1, 30),
-    /** TESTWERT: unsent bytes per receiver before it counts as a slow consumer. */
-    MAX_BUFFERED_BYTES: int(1024, 1_048_576),
+    /**
+     * TESTWERT: unsent bytes per receiver above which its unreliable packets are dropped (reliable
+     * ones are still queued). Raised from 1 MiB to 4 MiB after the online test of 16.10.2026.
+     */
+    MAX_BUFFERED_BYTES: int(1024, 4_194_304),
+    /**
+     * TESTWERT: a receiver whose buffer stays over MAX_BUFFERED_BYTES this long is closed as slow
+     * consumer (4010). 0 = at once, as before the online test of 16.10.2026.
+     */
+    SLOW_CONSUMER_GRACE_SECONDS: z.coerce.number().min(0).max(60).default(5),
 
     /** TESTWERT: an unstarted room closes after this time (`expired`). */
     ROOM_IDLE_MINUTES: z.coerce.number().positive().default(10),
@@ -85,7 +98,22 @@ const ConfigSchema = z
       .enum(["true", "false", "1", "0"])
       .default("true")
       .transform((v) => v === "true" || v === "1"),
-    LOG_LEVEL: z.enum(["info", "error", "silent"]).default("info"),
+    /** Lowest level written: debug, info, warn, error or silent (tests). */
+    LOG_LEVEL: z.enum(LOG_THRESHOLDS).default("info"),
+    /** pretty (one readable line) or json; empty = pretty, in production json (Dokploy). */
+    LOG_FORMAT: z.union([z.literal(""), z.enum(LOG_FORMATS)]).default(""),
+    /**
+     * Log files logs/<app>/<YYYY-MM-DD>/ under this folder (relative = from the repo root); empty =
+     * <repo-root>/logs outside production and no files in production, "off" = no files.
+     */
+    LOG_DIR: z.string().trim().default(""),
+    /** TESTWERT: day folders of log files kept (today included). */
+    LOG_RETENTION_DAYS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(365)
+      .default(DEFAULT_LOG_RETENTION_DAYS),
 
     /** Local testing only (ignored with NODE_ENV=production): delay of every forwarded packet. */
     RELAY_SIM_LATENCY_MS: z.coerce.number().int().min(0).max(10_000).default(0),

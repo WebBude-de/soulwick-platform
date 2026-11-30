@@ -12,13 +12,14 @@
   },
   "dependencies": {
     "@soulwick/contracts": "workspace:*",
+    "@soulwick/logger": "workspace:*",
     "hono": "^4.13.23",
-    "jose": "^6.2.3",
+    "jose": "^6.2.18",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@soulwick/config": "workspace:*",
-    "@types/bun": "^1.4.2",
+    "@types/bun": "^1.4.5",
     "typescript": "~6.0.3"
   }
 }

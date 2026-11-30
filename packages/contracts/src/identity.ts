@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { GuildRole, IsoDateTime, PlayerName, Uuid } from "./common.ts";
+import {
+  GuildRole,
+  IsoDateTime,
+  PlayerAppearance,
+  PlayerLevel,
+  PlayerName,
+  Uuid,
+} from "./common.ts";
 import { ROOM_CODE_ALPHABET } from "./lobby.ts";
 import { AuthResponse } from "./player.ts";
 
@@ -8,12 +15,22 @@ import { AuthResponse } from "./player.ts";
  * P-014). Every login route answers with the same `AuthResponse` as `/auth/dev` and `/auth/steam`.
  */
 
-/** Where an identity comes from. One Soulwick account can have several identities (D-121). */
+/**
+ * Where an identity comes from. One Soulwick account can have several identities (D-121). Since
+ * KF5 (P-037) also `password` (username + password), `email` (magic link), `google`, `apple`,
+ * `discord`; `steam` is both the Steam ticket and Steam OpenID in the browser (same Steam id).
+ * Older game builds show unknown providers neutrally.
+ */
 export const IdentityProvider = z.enum([
   "steam",
   "device",
   "google_play",
   "game_center",
+  "password",
+  "email",
+  "google",
+  "apple",
+  "discord",
 ]);
 export type IdentityProvider = z.infer<typeof IdentityProvider>;
 
@@ -30,14 +47,19 @@ export const GooglePlayAuthRequest = z.object({
   serverAuthCode: z.string().trim().min(10).max(2048),
   /** Display name used when the account is created. */
   name: PlayerName.optional(),
+  /** Character used when the account is created (P-034). */
+  appearance: PlayerAppearance.optional(),
 });
 export type GooglePlayAuthRequest = z.infer<typeof GooglePlayAuthRequest>;
 
 /**
- * POST /auth/game-center (planned with iOS; the route answers 501 `not_implemented` until then).
- * Values from GKLocalPlayer `fetchItems(forIdentityVerificationSignature:)`; the server checks
- * that `publicKeyUrl` is an Apple domain, verifies the signature over
- * playerId + bundleId + timestamp (uint64 big endian) + salt and the age of `timestamp`.
+ * POST /auth/game-center (KF5): values from GKLocalPlayer
+ * `fetchItems(forIdentityVerificationSignature:)`. The server checks that `publicKeyUrl` is an
+ * https URL on an apple.com host, loads that certificate, verifies the signature over
+ * playerId + bundleId + timestamp (uint64 big endian) + salt, the bundle id
+ * (GAME_CENTER_BUNDLE_IDS) and the age of `timestamp` (GAME_CENTER_MAX_AGE_SECONDS). Answer
+ * `AuthResponse`. Errors: 501 `provider_not_configured`, 401 `invalid_game_center_signature`,
+ * 502 `game_center_unavailable` (certificate not loadable), 403 `banned`, 429 `rate_limited`.
  */
 export const GameCenterAuthRequest = z.object({
   publicKeyUrl: z.url(),
@@ -51,6 +73,8 @@ export const GameCenterAuthRequest = z.object({
   playerId: z.string().trim().min(1).max(128),
   bundleId: z.string().trim().min(1).max(255),
   name: PlayerName.optional(),
+  /** Character used when the account is created (P-034). */
+  appearance: PlayerAppearance.optional(),
 });
 export type GameCenterAuthRequest = z.infer<typeof GameCenterAuthRequest>;
 
@@ -61,8 +85,17 @@ export const IdentitySummary = z.object({
   /** Row id of the identity (not the provider user id). */
   id: Uuid,
   provider: IdentityProvider,
-  /** Last characters of the provider user id for recognition, e.g. "***0001". */
+  /**
+   * Last characters of the provider user id for recognition, e.g. "***0001"; for `email` the
+   * masked address ("lu***@example.org").
+   */
   maskedId: z.string(),
+  /**
+   * What the owner recognises the login by (KF5): the username of `password`, the masked address
+   * of `email`; null for the other providers. Never shown to other players. Optional for older
+   * API builds.
+   */
+  label: z.string().nullable().optional(),
   createdAt: IsoDateTime,
   lastUsedAt: IsoDateTime,
 });
@@ -108,7 +141,9 @@ export type LinkCodeResponse = z.infer<typeof LinkCodeResponse>;
  * - One account empty (no guild, no runs): it is absorbed silently into the other one.
  * - Both have progress: 409 `account_has_progress` (body `AccountHasProgressResponse`) until the
  *   game asks the player and repeats the call with `confirmMerge: true`; then the OLDER account
- *   remains and receives the identities, runs and (if it has none) the guild of the other.
+ *   remains and receives the identities, runs and the guild memberships of the other (D-147:
+ *   memberships move while the remaining account stays within MAX_GUILDS_PER_PLAYER; in a guild
+ *   both are in, the higher role stays; the rest are left with the founder hand-over of P-102).
  * - Either account banned: 409 `merge_blocked_banned`. Own code: 409 `already_linked`.
  * - Unknown code 404 `link_code_not_found`, expired 410 `link_code_expired`.
  */
@@ -123,12 +158,28 @@ export const AccountSummary = z.object({
   id: Uuid,
   name: z.string(),
   createdAt: IsoDateTime,
+  /** Oldest guild membership (same as `guilds[0]`), kept for older game builds. */
   guild: z
     .object({ name: z.string(), tag: z.string(), role: GuildRole })
     .nullable(),
+  /** All active guilds (D-147). Optional for older API builds. */
+  guilds: z
+    .array(z.object({ name: z.string(), tag: z.string(), role: GuildRole }))
+    .optional(),
   /** Run participations. */
   runCount: z.number().int().min(0),
   providers: z.array(IdentityProvider),
+  /**
+   * Account XP and level (D-188). XP > 0 counts as progress (no silent merge); a merge adds the
+   * XP of both accounts, each run id once. Optional for older API builds.
+   */
+  xp: z.number().int().min(0).optional(),
+  level: PlayerLevel.optional(),
+  /**
+   * Cloud worlds of the account, active and archived (D-188, KF8). A world with more than
+   * WORLD_EMPTY_PLAY_SECONDS play time counts as progress. Optional for older API builds.
+   */
+  worlds: z.number().int().min(0).optional(),
 });
 export type AccountSummary = z.infer<typeof AccountSummary>;
 
@@ -136,9 +187,9 @@ export type AccountSummary = z.infer<typeof AccountSummary>;
 export const AccountHasProgressResponse = z.object({
   error: z.literal("account_has_progress"),
   message: z.string().optional(),
-  /** Stays (older `createdAt`); name and guild of this account win. */
+  /** Stays (older `createdAt`); name and guild memberships of this account win. */
   remaining: AccountSummary,
-  /** Gets deleted after its identities, runs and (if `remaining` has none) guild moved over. */
+  /** Gets deleted after its identities, runs and (within the guild limit) memberships moved over. */
   removed: AccountSummary,
 });
 export type AccountHasProgressResponse = z.infer<
@@ -219,10 +270,25 @@ export type AccountDeletionVerifyRequest = z.input<
 /** What the website shows before the final confirmation; nothing sensitive. */
 export const AccountDeletionPreview = z.object({
   playerName: z.string(),
-  /** Current guild, null if none. */
+  /** Oldest current guild (same as `guilds[0]`), null if none. */
   guild: z.object({ name: z.string(), tag: z.string() }).nullable(),
+  /**
+   * All current guilds (D-147), oldest first. `role` shows where the founder role passes on (P-102)
+   * or the guild is disbanded; optional for older API builds, like the list itself.
+   */
+  guilds: z
+    .array(
+      z.object({
+        name: z.string(),
+        tag: z.string(),
+        role: GuildRole.optional(),
+      })
+    )
+    .optional(),
   /** Runs the player took part in (they stay anonymised in the guild boards). */
   runCount: z.number().int().min(0),
+  /** Bug reports the player sent; they are deleted with the account (P-033). Optional for older API builds. */
+  bugReportCount: z.number().int().min(0).optional(),
 });
 export type AccountDeletionPreview = z.infer<typeof AccountDeletionPreview>;
 

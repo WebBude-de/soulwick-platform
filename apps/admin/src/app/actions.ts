@@ -7,12 +7,14 @@ import type {
   AdminRelayCloseRoomResponse,
   AdminRelayKickResponse,
   AdminSelf,
+  AdminSetPasswordResponse,
   BanResponse,
   TransferGuildResponse,
 } from "@soulwick/contracts";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { api, apiBase, errorText } from "@/lib/api";
+import { BUG_STATUS_LABEL } from "@/lib/format";
 import { clearSession, getToken, setSession } from "@/lib/session";
 
 // Every action ends with a redirect carrying a flash message (?ok=… or ?fehler=…), so the
@@ -380,17 +382,72 @@ export async function setAdminDisabled(
   );
 }
 
+/** New password for another admin account (forgotten password); ends all its sessions. */
+export async function setAdminPassword(
+  adminId: string,
+  email: string,
+  form: FormData
+) {
+  const newPassword = String(form.get("newPassword") ?? "");
+  const repeatPassword = String(form.get("repeatPassword") ?? "");
+  if (newPassword.length < MIN_PASSWORD) {
+    back(
+      "/admins",
+      fail(`Das neue Passwort braucht mindestens ${MIN_PASSWORD} Zeichen.`),
+      ""
+    );
+  }
+  if (newPassword !== repeatPassword) {
+    back(
+      "/admins",
+      fail("Die beiden neuen Passwörter stimmen nicht überein."),
+      ""
+    );
+  }
+  const result = await api<AdminSetPasswordResponse>(
+    `/admin/admins/${encodeURIComponent(adminId)}/password`,
+    { method: "POST", body: { newPassword } }
+  );
+  // The shared text for cannot_change_self is about disabling; say where the own password goes.
+  const checked =
+    result.ok || result.error !== "cannot_change_self"
+      ? result
+      : fail("Dein eigenes Passwort änderst du unter „Mein Konto“.");
+  const revoked = result.ok ? result.data.revokedSessions : 0;
+  back(
+    "/admins",
+    checked,
+    `Passwort für ${email} neu gesetzt.${
+      revoked === 0
+        ? " Es war keine Sitzung offen."
+        : ` ${revoked === 1 ? "1 Sitzung wurde" : `${revoked} Sitzungen wurden`} beendet.`
+    }`
+  );
+}
+
 // --- account deletion by an admin (P-026) ---------------------------------------------------
 
 function deletedText(data: AdminDeletePlayerResponse): string {
   const parts = [`Konto „${data.name}“ gelöscht.`];
-  const guild = data.guild;
-  if (guild?.disbanded) {
-    parts.push(`Gilde [${guild.tag}] aufgelöst (letztes Mitglied).`);
-  } else if (guild?.newFounderId) {
-    parts.push(`Gründerrolle in [${guild.tag}] weitergegeben.`);
-  } else if (guild) {
-    parts.push(`Aus Gilde [${guild.tag}] entfernt.`);
+  // Several guilds per player (D-147); older API builds only send `guild`.
+  const guilds = data.guilds ?? (data.guild ? [data.guild] : []);
+  const tags = (list: typeof guilds) =>
+    list.map((g) => `[${g.tag}]`).join(", ");
+  const disbanded = guilds.filter((g) => g.disbanded);
+  const handedOver = guilds.filter((g) => !g.disbanded && g.newFounderId);
+  const left = guilds.filter((g) => !(g.disbanded || g.newFounderId));
+  if (left.length > 0) {
+    parts.push(
+      `Aus ${left.length === 1 ? "Gilde" : "Gilden"} ${tags(left)} entfernt.`
+    );
+  }
+  if (handedOver.length > 0) {
+    parts.push(`Gründerrolle in ${tags(handedOver)} weitergegeben.`);
+  }
+  if (disbanded.length > 0) {
+    parts.push(
+      `${disbanded.length === 1 ? "Gilde" : "Gilden"} ${tags(disbanded)} aufgelöst (letztes Mitglied).`
+    );
   }
   if (data.wasBanned) {
     parts.push("Das Konto war gesperrt.");
@@ -544,5 +601,45 @@ export async function kickRelayPlayer(
     result.ok && result.data.roomClosed
       ? `„${playerName}“ war Host – Raum ${code} wurde für alle geschlossen.`
       : `„${playerName}“ aus Raum ${code} entfernt.`
+  );
+}
+
+// --- bug reports (P-033) ------------------------------------------------------------------------
+
+const BUG_PATH = "/bug-meldungen";
+
+/** Status buttons of the detail page (`<button name="status" value="…">`); the API checks it too. */
+export async function setBugReportStatus(reportId: string, form: FormData) {
+  const path = `${BUG_PATH}/${encodeURIComponent(reportId)}`;
+  const status = str(form, "status");
+  if (!Object.hasOwn(BUG_STATUS_LABEL, status)) {
+    back(path, fail("Nicht ausgeführt: unbekannter Status."), "");
+  }
+  const result = await api(
+    `/admin/bug-reports/${encodeURIComponent(reportId)}`,
+    {
+      method: "PATCH",
+      body: { status },
+    }
+  );
+  back(path, result, `Status: ${BUG_STATUS_LABEL[status]}.`);
+}
+
+/** Admins only (the API answers 403 for moderators). Back to the list on success. */
+export async function deleteBugReport(reportId: string, form: FormData) {
+  const path = `${BUG_PATH}/${encodeURIComponent(reportId)}`;
+  if (!confirmed(form)) {
+    back(path, fail(NOT_CONFIRMED), "");
+  }
+  const result = await api(
+    `/admin/bug-reports/${encodeURIComponent(reportId)}`,
+    {
+      method: "DELETE",
+    }
+  );
+  back(
+    result.ok ? `${BUG_PATH}?status=alle` : path,
+    result,
+    "Bug-Meldung gelöscht."
   );
 }

@@ -1,7 +1,7 @@
 {
   "siteName": "Soulwick",
-  "tagline": "Das letzte Licht im endlosen Dunkel",
-  "description": "Soulwick ist ein dunkles 2D-Dungeon-Roguelite: ein endloser Dungeon, vier Biome mit eigenen Bossen, ein Dorf, das mit jedem Run wächst. Koop, Gilden und Ranglisten sind in Planung.",
+  "tagline": "Schnapp dir deine Freunde. Bring Licht ins Dunkel.",
+  "description": "Soulwick ist das Pixel-Roguelite, in das du mit Freunden reinrennst. Jeder Run anders, jeder Boss ein Clip – und deinen eigenen kannst du dir wünschen. Koop für bis zu vier, ein endloser Dungeon, ein gemütliches Dorf und Flint, dein Begleiter.",
   "skipToContent": "Zum Inhalt springen",
   "nav": {
     "label": "Hauptnavigation",
@@ -33,28 +33,32 @@
   "menu": {
     "label": "Menü"
   },
-  "status": {
-    "planned": "in Planung",
-    "inDevelopment": "in Entwicklung",
-    "soon": "folgt"
+  "play": {
+    "heading": "Spielen",
+    "cta": "Im Browser spielen",
+    "install": "Web-App installieren",
+    "hint": "Läuft direkt im Browser, auf dem Handy als App installierbar.",
+    "platform": "Browser",
+    "status": "spielbar"
   },
   "footer": {
     "copyright": "© {year} Soulwick",
     "credit": "Mit ♥ gemacht von WebBude",
     "legal": "Rechtliches",
-    "newTab": "(öffnet in neuem Tab)",
-    "project": "Soulwick ist ein Teamprojekt. Alle Angaben ohne Gewähr, Inhalte können sich bis zur Veröffentlichung ändern."
+    "newTab": "(öffnet in neuem Tab)"
   },
   "notFound": {
     "title": "Hier endet der Dungeon",
-    "text": "Diese Seite gibt es nicht oder sie ist in den Abgrund gefallen. Fahr mit der Maus über die Figur, dann steht sie wieder auf.",
+    "text": "Diese Seite gibt es nicht oder sie ist in den Abgrund gefallen. Fahr mit der Maus über Wick, dann steht er wieder auf.",
     "back": "Zurück zum Dorf",
-    "spriteAlt": "Spielfigur liegt am Boden"
+    "spriteAlt": "Wick liegt am Boden"
   },
   "fun": {
     "chickenLabel": "Huhn – anklicken",
     "chickenSays": ["Gak!", "Gaaak!", "Bok bok!"],
     "chickenPanic": "GAAAK!!",
-    "slimeHit": "Schleimkönigin treffen"
+    "slimeHit": "Schleimkönigin treffen",
+    "wickLabel": "Flint – anklicken",
+    "wickSays": ["Hi!", "Komm mit!", "Licht an!", "Wo ist das Huhn?"]
   }
 }

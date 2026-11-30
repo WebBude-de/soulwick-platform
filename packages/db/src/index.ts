@@ -25,21 +25,28 @@ export type DbOrTx = Db | Tx;
 export type {
   Account,
   AccountDeletion,
+  AccountState,
   AuditLog,
   Ban,
+  BugReport,
+  CloudWorld,
+  CloudWorldBackup,
   DeletionCode,
   Guild,
   GuildMember,
   GuildProgress,
   Jwks,
   LinkCode,
+  OAuthTokenRevocation,
   Player,
   PlayerIdentity,
+  PlayerNameChange,
   PlayerNote,
   Run,
   RunPlayer,
   Session,
   User,
+  WebLoginRequest,
 } from "../generated/prisma/client";
 export { Prisma, PrismaClient } from "../generated/prisma/client";
 export * from "../generated/prisma/enums";

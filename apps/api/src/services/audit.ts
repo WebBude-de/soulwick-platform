@@ -6,9 +6,16 @@ import type { DbOrTx } from "./db-types.ts";
 export async function writeAudit(
   db: DbOrTx,
   entry: {
-    adminId: string;
+    /** Acting admin; null for scripts run on the server (details carry `source`). */
+    adminId: string | null;
     action: AuditAction;
-    targetType: "player" | "guild" | "run" | "admin_user" | "relay_room";
+    targetType:
+      | "player"
+      | "guild"
+      | "run"
+      | "admin_user"
+      | "relay_room"
+      | "bug_report";
     targetId: string | null;
     details?: Record<string, unknown>;
   }

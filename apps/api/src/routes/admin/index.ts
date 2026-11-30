@@ -2,12 +2,14 @@ import {
   AdminChangeEmailRequest,
   AdminChangePasswordRequest,
   AdminLoginRequest,
+  AdminSetPasswordRequest,
   AuditQuery,
   CreateAdminUserRequest,
   Uuid,
 } from "@soulwick/contracts";
 import type { Prisma } from "@soulwick/db";
 import { Hono, type MiddlewareHandler } from "hono";
+import { proxyTrust } from "../../lib/client-ip.ts";
 import { ApiError } from "../../lib/errors.ts";
 import { fixedWindowCounter, rateLimit } from "../../lib/rate-limit.ts";
 import { timeRangeFilter } from "../../lib/time-range.ts";
@@ -21,12 +23,14 @@ import {
   createAdminUser,
   listAdminUsers,
   setAdminDisabled,
+  setAdminPassword,
   signInAdmin,
   signOut,
   toAdminSelf,
 } from "../../services/admin-users.ts";
 import type { AppEnv, Deps } from "../../types.ts";
 import { adminAccountDeletionRoutes } from "./account-deletions.ts";
+import { adminBugReportRoutes } from "./bug-reports.ts";
 import { adminGuildRoutes } from "./guilds.ts";
 import { adminPlayerRoutes } from "./players.ts";
 import { adminRelayRoutes } from "./relay.ts";
@@ -38,6 +42,8 @@ const OWN_ACCOUNT_REQUESTS_PER_MINUTE = 10;
 /** TESTWERT: wrong current passwords per account before both routes answer 429. */
 const WRONG_PASSWORDS_PER_ACCOUNT = 5;
 const WRONG_PASSWORD_WINDOW_MS = 15 * 60_000;
+/** TESTWERT: POST /admin/admins/:id/password per IP and minute. */
+const SET_PASSWORD_REQUESTS_PER_MINUTE = 10;
 
 export function adminRoutes(deps: Deps) {
   const app = new Hono<AppEnv>();
@@ -49,7 +55,7 @@ export function adminRoutes(deps: Deps) {
     "/auth/login",
     rateLimit({
       limit: 10,
-      trustProxy: deps.config.TRUST_PROXY,
+      trustProxy: proxyTrust(deps.config),
       name: "admin-login",
     }),
     async (c) => {
@@ -72,7 +78,7 @@ export function adminRoutes(deps: Deps) {
   // --- own account ("Mein Konto"): every role, only for itself ------------------------------
   const ownAccountLimit = rateLimit({
     limit: OWN_ACCOUNT_REQUESTS_PER_MINUTE,
-    trustProxy: deps.config.TRUST_PROXY,
+    trustProxy: proxyTrust(deps.config),
     name: "admin-own-account",
   });
   const wrongPasswords = fixedWindowCounter({
@@ -122,6 +128,7 @@ export function adminRoutes(deps: Deps) {
   app.route("/runs", adminRunRoutes(deps));
   app.route("/account-deletions", adminAccountDeletionRoutes(deps));
   app.route("/relay", adminRelayRoutes(deps));
+  app.route("/bug-reports", adminBugReportRoutes(deps));
 
   app.get("/audit", async (c) => {
     const q = parseQuery(c, AuditQuery);
@@ -187,6 +194,27 @@ export function adminRoutes(deps: Deps) {
     });
   setDisabled(true);
   setDisabled(false);
+
+  /** New password for another account (forgotten password); the own one goes via /me/password. */
+  admins.post(
+    "/:id/password",
+    rateLimit({
+      limit: SET_PASSWORD_REQUESTS_PER_MINUTE,
+      trustProxy: proxyTrust(deps.config),
+      name: "admin-set-password",
+    }),
+    async (c) => {
+      const id = parseParam(c, "id", Uuid);
+      const body = await parseBody(c, AdminSetPasswordRequest);
+      return c.json(
+        await setAdminPassword(deps.db, {
+          actorId: c.get("admin").id,
+          id,
+          newPassword: body.newPassword,
+        })
+      );
+    }
+  );
 
   app.route("/admins", admins);
   return app;

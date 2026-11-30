@@ -5,25 +5,39 @@
 Verwaltungsoberfläche für Admins und Moderatoren:
 
 - **Übersicht:** Kacheln „Moderation“ (Spieler, aktive Sperren, Gilden, gemeldete Runs mit
-  Warnrahmen, wenn etwas zu prüfen ist; Löschungen der letzten 7 Tage ohne Warnzustand) und
+  Warnrahmen, wenn etwas zu prüfen ist; neue Bug-Meldungen, falls die API `newBugReports` liefert; Löschungen der letzten 7 Tage ohne Warnzustand) und
   „Aktivität“ (nur, wenn die API die Felder liefert), Tagesreihe der letzten 14 Tage (Runs, aktive
   und neue Spieler aus `/admin/stats/daily`, kleine Säulendiagramme als Inline-SVG), dazu
   „zuletzt“-Listen (gemeldete Runs, letzte Löschungen, Protokoll)
 - **Statistik:** Tageswerte für 7, 30 oder 90 Tage (Runs, aktive und neue Spieler), erreichter Raum,
   Durchschnitte; Diagramme als schlichtes HTML/CSS, Werte zusätzlich als Tabelle
-- **Spieler:** Suche (Name, ID, Steam-ID), Details, Sperren mit Grund und Dauer (1 Tag, 7 Tage,
+- **Spieler:** Suche (Name, ID, Steam-ID), Liste mit allen Gildenkürzeln je Spieler (D-147), Details
+  mit allen Gilden und der Rolle je Gilde, Sperren mit Grund und Dauer (1 Tag, 7 Tage,
   30 Tage, dauerhaft), Entsperren, Umbenennen, Moderations-Notizen, Konto löschen (nur Rolle Admin,
   Bestätigung durch Eingabe des Namens, optionale Notiz fürs Protokoll; für Spieler ohne Zugang zum
-  Spiel)
+  Spiel); Zeile „Figur“ (P-034: Figur und die vier Palettenindizes Haare/Kleidung/Haut/Akzent als
+  nummerierte Kästchen, ohne Palette; „Standardfigur“ bei `null`) und „Namensverlauf“ (letzte 20
+  Wechsel, Umbenennungen im Panel als „durch Admin“ markiert); beides entfällt bei älteren API-Ständen
 - **Gilden:** Suche mit Statusfilter (aktiv, aufgelöst, alle), Details, Mitglied entfernen,
   Gildenleitung übertragen (mit Grund), Umbenennen, Einladungscode zurücksetzen, Auflösen
   (Bestätigung durch Eingabe des Kürzels); Notizen-Zahl je Mitglied und die letzten Notizen der
   Mitglieder (nur lesen, Notizen hängen an Spielern)
 - **Runs:** gemeldete Runs prüfen, markieren (mit Grund)/freigeben, löschen
-- **Live-Räume:** offene Koop-Räume auf dem Relay als Tabelle (Code, Modus, Status, Spieler mit
-  Host und Plattform, Alter, Version, Datenverkehr), Raum schließen und Spieler entfernen (Grund und
-  Häkchen); ohne Relay in der API ruhiger Hinweis „Kein Relay eingerichtet“ (501), bei
-  Relay-Ausfall „Relay gerade nicht erreichbar“ (502)
+- **Bug-Meldungen** (`/bug-meldungen`, P-033): Meldungen aus dem Spiel (F9). Reiter je Status mit
+  Zahlen aus `counts` (Neu, Gesehen, Erledigt, Wird nicht behoben, Alle), Cursor-Seiten („Ältere →“),
+  Filter `?spieler=<id>` (Link auf der Spielerseite). Detail: Bildschirmfoto mit Markierungen
+  (nummerierte Rechtecke) und freien Strichen als SVG-Überlagerung in relativen Koordinaten
+  (ausblendbar per Häkchen, CSS `:has()`, ohne JS), Notiz, Kategorien, Ort/Szene/Seed/Auflösung/
+  Sprache, Plattform und Version, weitere Kontextfelder aufklappbar; Status setzen (alle Rollen),
+  Löschen nur Admin (Häkchen). Das Bild kommt über den Route-Handler
+  `/bug-meldungen/[id]/bild`, der es serverseitig mit dem Token aus dem Cookie bei der API holt und
+  nur die Bildbytes weitergibt (feste Pfade, nur WebP/JPEG/PNG, `Cache-Control: private`)
+- **Live-Räume:** offene Koop-Räume auf dem Relay, je Raum eine Karte: Kopf mit Code, Modus (bei
+  Gildenräumen Kürzel und Name der Gilde, verlinkt), Status und „Schließen…“; darunter eine Zeile mit
+  Dauer, Belegung, laufendem Run bzw. Lobby-Restzeit, Version und Datenverkehr; dann eine Zeile je
+  Spieler (Name, Host, Plattform, Zeit im Raum, Entfernen). Oben Summen (Räume, Spieler, laufende
+  Runs). Schließen und Entfernen brauchen Grund und Häkchen; Kürzel und Name der Gilde liefert die API mit (`guildTag`/`guildName`); ohne Relay in der API ruhiger Hinweis
+  „Kein Relay eingerichtet“ (501), bei Relay-Ausfall „Relay gerade nicht erreichbar“ (502)
 - **Löschprotokoll** (`/loeschungen`, P-026): Kontolöschungen laufen automatisch (im Spiel, auf der
   Website mit Einmal-Code, oder ein Admin löscht auf der Spielerseite); die Seite zeigt nur lesend,
   wann und auf welchem Weg gelöscht wurde, ohne Namen. Filter Zeitraum und Kanal, Zähler je Kanal,
@@ -42,10 +56,21 @@ Verwaltungsoberfläche für Admins und Moderatoren:
   die aktuelle bleibt (gleiches Cookie). Fehler wie „Das aktuelle Passwort ist falsch.“, „Diese
   E-Mail-Adresse ist bereits vergeben.“ oder zu viele Versuche erscheinen als Meldung oben.
 
-Destruktive Aktionen laufen einheitlich über `components/danger-action.tsx`: Aufklappen, Grund
-(Pflicht, wo die API einen Grund speichert), Bestätigung per Häkchen oder eingetipptem Kürzel/Namen;
-die Server Action prüft die Bestätigung noch einmal. Ergebnisse erscheinen als Meldung oben auf der
-Seite (`?ok=`, `?hinweis=`, `?fehler=`).
+Destruktive Aktionen laufen einheitlich über `components/danger-action.tsx`: auf Detailseiten
+`DangerAction` (Aufklappen per `<details>`), in Tabellenzeilen `RowDangerAction` (kompakter Knopf,
+oft nur Icon mit `aria-label` und Tooltip, das Formular öffnet als natives Popover über
+`popovertarget`, ohne Client-JavaScript). Beide fragen den Grund ab (Pflicht, wo die API einen Grund
+speichert) und bestätigen per Häkchen oder eingetipptem Kürzel/Namen; die Server Action prüft die
+Bestätigung noch einmal. Aktionen ohne Bestätigung (Freigeben, Aktivieren) sind `RowAction`.
+Ergebnisse erscheinen als Meldung oben auf der Seite (`?ok=`, `?hinweis=`, `?fehler=`).
+
+Tabellen bleiben einzeilig: Kopfzeilen brechen nicht um, Aktionen stehen rechts nebeneinander
+(`RowActions`), Namen und E-Mails werden mit Ellipse gekürzt und stehen voll im Tooltip
+(`Truncate`), Zeitpunkte kurz als „13.10.26, 23:46“ mit langer Form im Tooltip (`When`). Die
+Run-Tabelle hat feste Spaltenbreiten; in der Liste „Gemeldet“ zeigt sie statt des Status den
+Meldegrund. Zahlen, Daten, Codes und Kennzahlen stehen in DM Sans mit `tabular-nums`
+(`font-data`): In Pixelify sehen 5 und 8 auch groß fast gleich aus. Waagerecht scrollt eine
+Tabelle nur, wenn der Platz unter ihre Mindestbreite fällt.
 
 Gestaltung nach [docs/design/TOKENS.md](../../docs/design/TOKENS.md) §6 (Tokens in
 `src/app/globals.css`); Logo, Favicon, Schrift (Pixelify Sans, OFL) und Pixel-Icons liegen als eigene
@@ -70,7 +95,7 @@ Die Oberfläche funktioniert ohne Client-JavaScript.
 ```bash
 bun install                                        # im Repo-Wurzelordner
 cp apps/admin/.env.example apps/admin/.env.local   # API_URL anpassen
-bun run dev:admin                                  # http://localhost:3001 (alles zusammen: bun dev)
+bun run dev:admin                                  # http://localhost:3101 (alles zusammen: bun dev)
 ```
 
 Die API muss laufen (`bun run services:up`, `bun run db:deploy`, `bun run db:seed:dev`,
@@ -83,14 +108,14 @@ API an (`DEFAULT_ADMIN_EMAIL`/`DEFAULT_ADMIN_PASSWORD`, `bun run db:seed`, siehe
 
 | Variable | Standard | Bedeutung |
 | --- | --- | --- |
-| `API_URL` | `http://localhost:8787` | Adresse der API (nur serverseitig genutzt) |
+| `API_URL` | `http://localhost:3102` | Adresse der API (nur serverseitig genutzt) |
 | `ADMIN_COOKIE_SECURE` | `true` | Wirkt nur im Produktions-Build (`NODE_ENV=production`); nur auf `false` setzen, wenn dieser über reines http läuft (lokal gestartetes Image) |
 
 ## Befehle
 
 | Befehl | Was passiert |
 | --- | --- |
-| `bun run --cwd apps/admin dev` | Entwicklungsserver auf Port 3001 |
+| `bun run --cwd apps/admin dev` | Entwicklungsserver auf Port 3101 |
 | `bun run --cwd apps/admin build` | Produktions-Build (`output: "standalone"`) |
 | `bun run --cwd apps/admin start` | Produktions-Build starten |
 | `bun run --cwd apps/admin typecheck` | Routen-Typen erzeugen und TypeScript prüfen |

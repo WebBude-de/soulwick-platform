@@ -7,6 +7,16 @@ const dateTime = new Intl.DateTimeFormat("de-DE", {
 export const formatDateTime = (iso: string | null | undefined) =>
   iso ? dateTime.format(new Date(iso)) : "–";
 
+const dateTimeShort = new Intl.DateTimeFormat("de-DE", {
+  dateStyle: "short",
+  timeStyle: "short",
+  timeZone: "Europe/Berlin",
+});
+
+/** "13.10.26, 23:46" for table cells (fixed width with tabular figures). */
+export const formatDateTimeShort = (iso: string | null | undefined) =>
+  iso ? dateTimeShort.format(new Date(iso)) : "–";
+
 export function formatDuration(totalSeconds: number): string {
   const h = Math.floor(totalSeconds / 3600);
   const m = Math.floor((totalSeconds % 3600) / 60);
@@ -19,6 +29,12 @@ export function formatDuration(totalSeconds: number): string {
 export const RUN_MODE_LABEL: Record<string, string> = {
   solo: "Solo",
   quick: "Schnelles Spiel",
+  guild: "Gilde",
+};
+/** Short mode names for narrow table columns (full name as tooltip). */
+export const RUN_MODE_SHORT: Record<string, string> = {
+  solo: "Solo",
+  quick: "Schnell",
   guild: "Gilde",
 };
 export const GUILD_ROLE_LABEL: Record<string, string> = {
@@ -48,6 +64,7 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   "admin.enable": "Admin aktiviert",
   "admin.password_change": "Eigenes Passwort geändert",
   "admin.email_change": "Eigene E-Mail geändert",
+  "admin.password_reset": "Admin-Passwort neu gesetzt",
   // Legacy: retired actions (legal.* with P-025, deletion requests with P-026); old audit
   // entries stay readable.
   "legal.refresh": "Rechtstexte aktualisiert",
@@ -58,6 +75,8 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   "guild.transfer": "Gründerrolle übertragen",
   "relay.room_close": "Raum geschlossen",
   "relay.kick": "Aus Raum entfernt",
+  "bug_report.status": "Bug-Meldung bearbeitet",
+  "bug_report.delete": "Bug-Meldung gelöscht",
 };
 
 /** Deletion log channels (P-026). */
@@ -106,6 +125,7 @@ export const AUDIT_TARGET_LABEL: Record<string, string> = {
   deletion_request: "Löschantrag",
   legal_document: "Rechtstext",
   relay_room: "Raum",
+  bug_report: "Bug-Meldung",
 };
 
 /** Tone of an audit action in lists: destructive red, flags orange, reversals green. */
@@ -122,6 +142,7 @@ export function auditTone(
       "admin.disable",
       "relay.room_close",
       "relay.kick",
+      "bug_report.delete",
     ].includes(action)
   ) {
     return "danger";
@@ -166,6 +187,10 @@ const AUDIT_DETAIL_LABEL: Record<string, string> = {
   wasBanned: "war gesperrt",
   revokedSessions: "andere Sitzungen beendet",
   source: "Quelle",
+  categories: "Kategorien",
+  platform: "Plattform",
+  gameVersion: "Version",
+  createdAt: "erstellt",
   // Legacy: player.delete entries from the time of deletion requests (before P-026).
   deletionRequestId: "Löschantrag",
 };
@@ -212,6 +237,7 @@ export const PLATFORM_LABEL: Record<string, string> = {
   macos: "macOS",
   android: "Android",
   ios: "iOS",
+  web: "Web",
 };
 
 /** Short age like "4 min", "2 h 5 min", "3 d" for relay rooms and players. */
@@ -252,3 +278,71 @@ export const formatNumber = (n: number | null | undefined, digits = 0) =>
   n === null || n === undefined
     ? "–"
     : n.toLocaleString("de-DE", { maximumFractionDigits: digits });
+
+/** Characters of the account (P-034); the final names come from the game, the ids stay. */
+export const CHARACTER_LABEL: Record<string, string> = {
+  wick: "Wick",
+  ember: "Ember",
+  moss: "Moss",
+  frost: "Frost",
+};
+
+/** Colour slots of `PlayerAppearance.colors` in display order. */
+export const APPEARANCE_COLOR_SLOTS = [
+  { key: "hair", label: "Haare" },
+  { key: "outfit", label: "Kleidung" },
+  { key: "skin", label: "Haut" },
+  { key: "accent", label: "Akzent" },
+] as const;
+
+/** Bug report status (P-033). */
+export const BUG_STATUS_LABEL: Record<string, string> = {
+  new: "Neu",
+  seen: "Gesehen",
+  done: "Erledigt",
+  wont_fix: "Wird nicht behoben",
+};
+
+/** Chip tone per status: new needs attention, done is green, the rest calm. */
+export const BUG_STATUS_TONE: Record<
+  string,
+  "active" | "danger" | "flagged" | "muted"
+> = {
+  new: "flagged",
+  seen: "muted",
+  done: "active",
+  wont_fix: "muted",
+};
+
+/** Kind of a report from the feedback tool: bug (default, older builds) or idea. */
+export const BUG_KIND_LABEL: Record<string, string> = {
+  bug: "Fehler",
+  idea: "Idee",
+};
+
+/** Chip tone per kind: bugs red, ideas green. */
+export const BUG_KIND_TONE: Record<string, "active" | "danger"> = {
+  bug: "danger",
+  idea: "active",
+};
+
+export const BUG_CATEGORY_LABEL: Record<string, string> = {
+  ui: "Oberfläche",
+  graphics: "Grafik",
+  light: "Licht",
+  layout: "Raumaufbau",
+  gameplay: "Spielablauf",
+  bug: "Fehler",
+  text: "Text",
+};
+
+/** "8,4 KB", "1,2 MB". */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${formatNumber(bytes / 1024, 1)} KB`;
+  }
+  return `${formatNumber(bytes / (1024 * 1024), 1)} MB`;
+}

@@ -2,6 +2,7 @@ import {
   type ClientPlatform,
   HOST_PEER_ID,
   MAX_ROOM_PLAYERS,
+  type Rank,
   RELAY_CLOSE_CODES,
   RELAY_TARGET_ALL,
   type RelayBanPlayerResponse,
@@ -16,13 +17,14 @@ import {
   type RoomPeer,
   type RunEndReason,
 } from "@soulwick/contracts";
-import type {
-  PlayerStatusResult,
-  PlayerStatusSource,
-  PlayerTokenVerifier,
+import {
+  isGuildMember,
+  type PlayerStatusResult,
+  type PlayerStatusSource,
+  type PlayerTokenVerifier,
 } from "./auth.ts";
 import type { Config } from "./config.ts";
-import { ConnectionLimiter } from "./limits.ts";
+import { ConnectionLimiter, PeakRate } from "./limits.ts";
 import type { Logger } from "./logger.ts";
 import type { Metrics } from "./metrics.ts";
 import {
@@ -59,10 +61,16 @@ export interface RelayDeps {
 }
 
 interface PlayerInfo {
+  /** Danger level from the API at `hello` (D-194); null when the API was not reachable. */
+  danger: number | null;
   gameVersion: string;
+  /** Account level from the API at `hello` (D-188); null when the API was not reachable. */
+  level: number | null;
   name: string | null;
   platform: ClientPlatform;
   playerId: string;
+  /** Rank of `danger` from the API at `hello` (D-194); null when the API was not reachable. */
+  rank: Rank | null;
 }
 
 /** Error codes that can be triggered per game packet; their notices are throttled to 1/s. */
@@ -95,12 +103,26 @@ export class Client {
   queue: Promise<void> = Promise.resolve();
   bytesIn = 0;
   bytesOut = 0;
+  /** Largest binary frame this connection sent (bytes), for the close log. Set in the constructor. */
+  maxFrameIn: number;
+  /** Peak rates per second (incoming: every message, also dropped ones), for the close log. */
+  readonly peakMessagesIn = new PeakRate();
+  readonly peakBytesIn = new PeakRate();
+  readonly peakMessagesOut = new PeakRate();
+  readonly peakBytesOut = new PeakRate();
+  /**
+   * Since when (ms) this receiver's send buffer is over MAX_BUFFERED_BYTES; null while below.
+   * It is closed as slow consumer once that lasts SLOW_CONSUMER_GRACE_SECONDS.
+   */
+  bufferOverSince: number | null;
 
   constructor(id: number, transport: Transport, now: number, config: Config) {
     this.id = id;
     this.transport = transport;
     this.openedAt = now;
     this.closed = false;
+    this.maxFrameIn = 0;
+    this.bufferOverSince = null;
     this.lastSeenAt = now;
     this.lastMessageAt = now;
     this.lastPingAt = now;
@@ -122,6 +144,9 @@ export class Client {
       playerId: this.player.playerId,
       name: this.player.name,
       platform: this.player.platform,
+      level: this.player.level,
+      danger: this.player.danger,
+      rank: this.player.rank,
     };
   }
 }
@@ -231,6 +256,8 @@ export class Relay {
     const metrics = this.deps.metrics;
     this.received(client, bytes.length, now);
     metrics.framesIn += 1;
+    client.maxFrameIn = Math.max(client.maxFrameIn, bytes.length);
+    metrics.maxFrameIn = Math.max(metrics.maxFrameIn, bytes.length);
     if (!client.player) {
       this.fail(
         client,
@@ -240,7 +267,9 @@ export class Relay {
       );
       return;
     }
-    if (!this.withinLimits(client, bytes.length, now)) {
+    const header = readFrameHeader(bytes);
+    const reliable = header?.mode === RelayTransferMode.reliable;
+    if (!this.withinLimits(client, bytes.length, now, reliable)) {
       metrics.drop("rate_limited");
       return;
     }
@@ -261,7 +290,6 @@ export class Relay {
       metrics.drop("not_in_room");
       return;
     }
-    const header = readFrameHeader(bytes);
     if (!header) {
       metrics.drop("invalid");
       this.notice(client, "invalid_message", "Frame shorter than header", now);
@@ -293,15 +321,30 @@ export class Relay {
     }
     client.closed = true;
     this.clients.delete(client);
+    // Captured before leaving: the close log says which room lost whom (host or client).
+    const now = this.deps.now();
+    const room = client.room?.code;
+    const peerId = client.room ? client.peerId : undefined;
+    const started = client.room?.started;
     this.leaveRoom(client, "disconnected");
     this.deps.logger.info("connection_close", {
       conn: client.id,
       playerId: client.player?.playerId,
       code,
       reason: reason || undefined,
-      seconds: Math.round((this.deps.now() - client.openedAt) / 1000),
+      room,
+      peerId,
+      started,
+      seconds: Math.round((now - client.openedAt) / 1000),
+      // Silence before the close: ~HEARTBEAT_TIMEOUT = dead link, ~0 = active socket cut off.
+      silentMs: now - client.lastSeenAt,
+      maxFrameIn: client.maxFrameIn || undefined,
       bytesIn: client.bytesIn,
       bytesOut: client.bytesOut,
+      peakMessagesInPerSecond: client.peakMessagesIn.peak,
+      peakBytesInPerSecond: client.peakBytesIn.peak,
+      peakMessagesOutPerSecond: client.peakMessagesOut.peak,
+      peakBytesOutPerSecond: client.peakBytesOut.peak,
     });
   }
 
@@ -328,6 +371,8 @@ export class Relay {
         this.disconnect(client, RELAY_CLOSE_CODES.timeout, "heartbeat timeout");
       } else if (!client.room && now - client.lastMessageAt >= idleMs) {
         this.disconnect(client, RELAY_CLOSE_CODES.timeout, "idle");
+      } else if (this.overBufferTooLong(client, now)) {
+        this.closeSlowConsumer(client, 0, now);
       } else if (now - client.lastPingAt >= heartbeatMs) {
         client.lastPingAt = now;
         client.transport.ping();
@@ -345,6 +390,7 @@ export class Relay {
 
   /** Closes every room (`shutdown`) and every connection (1001). */
   shutdown(): void {
+    this.deps.logger.info("shutdown", this.stats());
     for (const room of [...this.rooms.values()]) {
       this.closeRoom(room, "shutdown");
     }
@@ -506,6 +552,12 @@ export class Relay {
     if (client.closed) {
       return;
     }
+    // Only the message type: never its contents (tokens in hello, names, chat).
+    this.deps.logger.debug("message", {
+      conn: client.id,
+      room: client.room?.code,
+      type: message.type,
+    });
     switch (message.type) {
       case "hello":
         return this.hello(client, message);
@@ -568,6 +620,9 @@ export class Relay {
     client.player = {
       playerId,
       name: result.kind === "ok" ? result.status.name : null,
+      level: result.kind === "ok" ? (result.status.level ?? null) : null,
+      danger: result.kind === "ok" ? (result.status.danger ?? null) : null,
+      rank: result.kind === "ok" ? (result.status.rank ?? null) : null,
       platform: msg.platform,
       gameVersion: msg.gameVersion,
     };
@@ -582,6 +637,9 @@ export class Relay {
       type: "welcome",
       playerId,
       name: client.player.name,
+      level: client.player.level,
+      danger: client.player.danger,
+      rank: client.player.rank,
       protocolVersion: this.config.PROTOCOL_VERSION,
       maxFrameBytes: this.config.MAX_FRAME_BYTES,
       maxPlayers: MAX_ROOM_PLAYERS,
@@ -596,7 +654,8 @@ export class Relay {
     if (this.alreadyInRoom(client, "create")) {
       return;
     }
-    const result = await this.statusOf(client);
+    const guildId = msg.mode === "guild" ? (msg.guildId ?? null) : null;
+    const result = await this.statusFor(client, guildId);
     if (
       !result ||
       this.rejectPlayer(client, result, "create") ||
@@ -604,7 +663,6 @@ export class Relay {
     ) {
       return;
     }
-    const guildId = msg.mode === "guild" ? (msg.guildId ?? null) : null;
     if (guildId && !this.checkGuild(client, result, guildId, "create")) {
       return;
     }
@@ -643,13 +701,14 @@ export class Relay {
     client: Client,
     msg: Extract<RelayClientMessage, { type: "join" }>
   ) {
-    if (
-      this.alreadyInRoom(client, "join") ||
-      !this.joinable(client, msg.code)
-    ) {
+    if (this.alreadyInRoom(client, "join")) {
       return;
     }
-    const result = await this.statusOf(client);
+    const target = this.joinable(client, msg.code);
+    if (!target) {
+      return;
+    }
+    const result = await this.statusFor(client, target.guildId);
     if (
       !result ||
       this.rejectPlayer(client, result, "join") ||
@@ -942,6 +1001,26 @@ export class Relay {
     return client.closed ? null : result;
   }
 
+  /**
+   * Like `statusOf`; for a guild room a cached "not a member" is asked again once, because the
+   * player may have joined the guild after the answer was cached (D-147, P-031). Positive answers
+   * stay cached (STATUS_CACHE_SECONDS).
+   */
+  private async statusFor(
+    client: Client,
+    guildId: string | null
+  ): Promise<PlayerStatusResult | null> {
+    const result = await this.statusOf(client);
+    if (
+      !(result && guildId && result.kind === "ok" && this.deps.status.forget) ||
+      isGuildMember(result.status, guildId)
+    ) {
+      return result;
+    }
+    this.deps.status.forget(result.status.playerId);
+    return await this.statusOf(client);
+  }
+
   /** Closes the connection for deleted or banned players. True = rejected. */
   private rejectPlayer(
     client: Client,
@@ -987,7 +1066,7 @@ export class Relay {
       );
       return false;
     }
-    if (result.status.guildId !== guildId) {
+    if (!isGuildMember(result.status, guildId)) {
       this.sendError(
         client,
         "not_guild_member",
@@ -1058,27 +1137,28 @@ export class Relay {
     this.deliver(target, bytes, unreliable);
   }
 
-  /** Backpressure: unreliable packets are dropped, a reliable one closes the slow receiver. */
+  /**
+   * Backpressure: while the receiver's send buffer is over MAX_BUFFERED_BYTES, unreliable packets
+   * are dropped and reliable ones are still queued (never lost). Only when the buffer stays over
+   * the limit for SLOW_CONSUMER_GRACE_SECONDS is the receiver closed as slow consumer (4010).
+   */
   private deliver(target: Client, bytes: Uint8Array, unreliable: boolean) {
     if (target.closed) {
       return;
     }
-    if (target.transport.bufferedAmount() > this.config.MAX_BUFFERED_BYTES) {
-      if (unreliable) {
-        this.deps.metrics.drop("backpressure");
-        return;
-      }
-      this.deps.metrics.slowConsumersClosed += 1;
-      this.deps.logger.info("slow_consumer", {
-        conn: target.id,
-        playerId: target.player?.playerId,
-        room: target.room?.code,
-      });
-      this.disconnect(target, RELAY_CLOSE_CODES.slowConsumer, "slow consumer");
+    const now = this.deps.now();
+    if (this.overBufferTooLong(target, now)) {
+      this.closeSlowConsumer(target, bytes.length, now);
+      return;
+    }
+    if (unreliable && target.bufferOverSince !== null) {
+      this.deps.metrics.drop("backpressure");
       return;
     }
     target.transport.sendBinary(bytes);
     target.bytesOut += bytes.length;
+    target.peakMessagesOut.add(1, now);
+    target.peakBytesOut.add(bytes.length, now);
     if (target.room) {
       target.room.bytesOut += bytes.length;
     }
@@ -1090,10 +1170,41 @@ export class Relay {
   // Sending, errors, limits
   // -------------------------------------------------------------------------------------------
 
+  /**
+   * Tracks since when the send buffer is over MAX_BUFFERED_BYTES (reset once it is below again);
+   * true when that lasts SLOW_CONSUMER_GRACE_SECONDS.
+   */
+  private overBufferTooLong(client: Client, now: number): boolean {
+    if (client.transport.bufferedAmount() <= this.config.MAX_BUFFERED_BYTES) {
+      client.bufferOverSince = null;
+      return false;
+    }
+    client.bufferOverSince ??= now;
+    return (
+      now - client.bufferOverSince >=
+      this.config.SLOW_CONSUMER_GRACE_SECONDS * 1000
+    );
+  }
+
+  private closeSlowConsumer(target: Client, frameBytes: number, now: number) {
+    this.deps.metrics.slowConsumersClosed += 1;
+    this.deps.logger.warn("slow_consumer", {
+      conn: target.id,
+      playerId: target.player?.playerId,
+      room: target.room?.code,
+      buffered: target.transport.bufferedAmount(),
+      overMs: now - (target.bufferOverSince ?? now),
+      frameBytes: frameBytes || undefined,
+    });
+    this.disconnect(target, RELAY_CLOSE_CODES.slowConsumer, "slow consumer");
+  }
+
   private received(client: Client, size: number, now: number) {
     client.lastSeenAt = now;
     client.lastMessageAt = now;
     client.bytesIn += size;
+    client.peakMessagesIn.add(1, now);
+    client.peakBytesIn.add(size, now);
     this.deps.metrics.bytesIn += size;
   }
 
@@ -1104,7 +1215,10 @@ export class Relay {
     const text = encodeServerMessage(message);
     client.transport.sendText(text);
     const size = Buffer.byteLength(text);
+    const now = this.deps.now();
     client.bytesOut += size;
+    client.peakMessagesOut.add(1, now);
+    client.peakBytesOut.add(size, now);
     this.deps.metrics.bytesOut += size;
   }
 
@@ -1112,10 +1226,11 @@ export class Relay {
     client: Client,
     code: RelayErrorCode,
     message: string,
-    request?: string
+    request?: string,
+    level: "info" | "warn" = "info"
   ) {
     this.deps.metrics.error(code);
-    this.deps.logger.info("client_error", {
+    this.deps.logger[level]("client_error", {
       conn: client.id,
       playerId: client.player?.playerId,
       room: client.room?.code,
@@ -1148,7 +1263,8 @@ export class Relay {
     closeCode: number,
     request?: string
   ) {
-    this.sendError(client, code, message, request);
+    // Refused or closed connection (bad hello, ban, rate limit): warn, the rest stays info.
+    this.sendError(client, code, message, request, "warn");
     this.disconnect(client, closeCode, code);
   }
 
@@ -1160,10 +1276,34 @@ export class Relay {
     this.handleClose(client, code, reason);
   }
 
-  /** False = over the limit (message dropped). Repeated violations close the connection. */
-  private withinLimits(client: Client, size: number, now: number): boolean {
+  /**
+   * False = over the limit (message dropped). Repeated violations close the connection. A
+   * reliable game packet over the limit closes it at once (`rate_limited`, 4008): dropping it
+   * silently would let the game states of host and clients drift apart.
+   */
+  private withinLimits(
+    client: Client,
+    size: number,
+    now: number,
+    reliable = false
+  ): boolean {
     if (client.limiter.allow(size, now)) {
       return true;
+    }
+    if (reliable) {
+      this.deps.logger.warn("rate_limited", {
+        conn: client.id,
+        playerId: client.player?.playerId,
+        reliable: true,
+        strikes: client.strikes,
+      });
+      this.fail(
+        client,
+        "rate_limited",
+        "Reliable packet over the rate limit; connection closed",
+        RELAY_CLOSE_CODES.rateLimited
+      );
+      return false;
     }
     if (now - client.lastLimitNoticeAt < THROTTLED_NOTICE_MS) {
       return false;
@@ -1173,7 +1313,7 @@ export class Relay {
     }
     client.lastLimitNoticeAt = now;
     client.strikes += 1;
-    this.deps.logger.info("rate_limited", {
+    this.deps.logger.warn("rate_limited", {
       conn: client.id,
       playerId: client.player?.playerId,
       strikes: client.strikes,
